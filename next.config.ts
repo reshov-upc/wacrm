@@ -19,13 +19,14 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
  *     deny them. A supply-chain compromise or a forgotten plugin
  *     can't silently opt back in.
  */
-const SECURITY_HEADERS = [
+function securityHeaders(frameAncestors: string, framable: boolean) {
+  return [
   {
     key: "Strict-Transport-Security",
     value: "max-age=63072000; includeSubDomains; preload",
   },
   { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "X-Frame-Options", value: "DENY" },
+  ...(framable ? [] : [{ key: "X-Frame-Options", value: "DENY" }]),
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   {
     // Microphone is allowed for same-origin (`self`) so the inbox
@@ -56,12 +57,23 @@ const SECURITY_HEADERS = [
       // Supabase REST + realtime (WSS). All Meta API calls happen
       // server-side, so graph.facebook.com does not belong here.
       "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
-      "frame-ancestors 'none'",
+      `frame-ancestors ${frameAncestors}`,
       "base-uri 'self'",
       "form-action 'self'",
     ].join("; "),
   },
-] as const;
+  ];
+}
+
+/**
+ * Origins allowed to frame the /embed/* pages (the admin app). Comma-separated
+ * in EMBED_ALLOWED_ORIGINS, e.g. "https://localhost,capacitor://localhost".
+ * Everything else stays unframable (X-Frame-Options DENY + frame-ancestors 'none').
+ */
+const EMBED_ORIGINS = (process.env.EMBED_ALLOWED_ORIGINS ?? "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
 
 const APP_LOCALE = ["en", "pt", "es", "ko"].includes(process.env.NEXT_PUBLIC_APP_LOCALE ?? "")
   ? (process.env.NEXT_PUBLIC_APP_LOCALE as string)
@@ -155,8 +167,14 @@ const nextConfig: NextConfig = {
         // Security headers on every response, including /_next/static
         // assets (nosniff matters there) and /api/* (HSTS + referrer-
         // policy don't hurt).
-        source: "/:path*",
-        headers: [...SECURITY_HEADERS],
+        source: "/((?!embed/).*)",
+        headers: securityHeaders("'none'", false),
+      },
+      {
+        // /embed/* is framed by the admin app, so it gets the same headers
+        // minus X-Frame-Options, with frame-ancestors limited to EMBED_ORIGINS.
+        source: "/embed/:path*",
+        headers: securityHeaders(EMBED_ORIGINS.length ? EMBED_ORIGINS.join(" ") : "'none'", true),
       },
     ];
   },

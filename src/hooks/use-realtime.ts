@@ -44,8 +44,14 @@ export function useRealtime({
 
     const supabase = createClient();
 
+    // Unique topic per subscription attempt. React strict mode (dev) mounts,
+    // cleans up and re-mounts; when both attempts share a topic, the first
+    // one's leave can cancel the second's join, so the channel reports
+    // SUBSCRIBED yet never receives an event.
+    const topic = `${channelName}:${Math.random().toString(36).slice(2, 10)}`;
+
     const channel = supabase
-      .channel(channelName)
+      .channel(topic)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "messages" },
