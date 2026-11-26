@@ -243,3 +243,92 @@ html[data-theme="rose"] {
     @apply font-sans;
   }
 }
+/* ---- /embed/chat: WhatsApp look -------------------------------------
+ * Scoped to `.wa-embed` (the wrapper in src/app/embed/chat/page.tsx) so
+ * the main inbox is untouched. Components only carry marker classes
+ * (wa-*); every override lives here, in one place. */
+.wa-embed {
+  --background: #efeae2;
+  --foreground: #111b21;
+  --card: #f0f2f5;
+  --muted: #f0f2f5;
+  --muted-foreground: #667781;
+  --border: #e9edef;
+  --primary: #00a884;
+  --primary-hover: #008f72;
+  --primary-foreground: #fff;
+  color: var(--foreground);
+}
+.wa-embed .wa-agent-only { display: none !important; }
+
+/* Header: WhatsApp green bar */
+.wa-embed .wa-header { background: #008069; border: 0; color: #fff; }
+.wa-embed .wa-header * { color: inherit; }
+.wa-embed .wa-header h2 { font-size: 1rem; }
+.wa-embed .wa-header p { opacity: 0.8; }
+.wa-embed .wa-header button:hover { background: rgb(255 255 255 / 0.12); }
+
+/* Chat area + bubbles */
+.wa-embed .wa-date {
+  background: #fff;
+  color: #54656f;
+  box-shadow: 0 1px 0.5px rgb(11 20 26 / 0.13);
+  text-transform: uppercase;
+}
+.wa-embed .wa-bubble {
+  border-radius: 8px;
+  box-shadow: 0 1px 0.5px rgb(11 20 26 / 0.13);
+  font-size: 0.875rem;
+}
+.wa-embed .wa-in { background: #fff; color: #111b21; border-top-left-radius: 0; }
+.wa-embed .wa-out { background: #d9fdd3; color: #111b21; border-top-right-radius: 0; }
+.wa-embed .wa-meta { color: #667781; }
+/* Template messages: grey "Template" tag, WhatsApp-blue action buttons. */
+.wa-embed .wa-tpl-badge { background: rgba(17, 27, 33, 0.08); color: #667781; }
+.wa-embed .wa-tpl-footer { color: #667781; }
+.wa-embed .wa-tpl-buttons,
+.wa-embed .wa-tpl-btn { border-color: rgba(17, 27, 33, 0.12); }
+.wa-embed .wa-tpl-btn { color: #027eb5; }
+
+/* Composer: grey bar; white pill holding the input + attach buttons;
+ * separate round green send button (like WhatsApp on Android). */
+.wa-embed .wa-composer { background: #f0f2f5; border: 0; padding: 6px 8px; }
+.wa-embed .wa-row { flex-wrap: nowrap; align-items: flex-end; gap: 6px; }
+/* GatedButton wraps the send button in a span, so the utility `order-*`
+   classes don't reach the flex item. Drop them all: DOM order (pill, send)
+   is the order we want. */
+.wa-embed .wa-row > * { order: 0; }
+.wa-embed .wa-pill {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: flex-end;
+  background: #fff;
+  border-radius: 24px;
+  padding: 0 6px 0 4px;
+  box-shadow: 0 1px 0.5px rgb(11 20 26 / 0.13);
+}
+/* Inside the pill: text first, buttons on the right. */
+.wa-embed .wa-pill > .wa-input { order: 1; }
+.wa-embed .wa-pill > .wa-actions { order: 2; flex-basis: auto; gap: 0; align-self: flex-end; padding-bottom: 2px; }
+.wa-embed .wa-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 11px 8px 11px 12px;
+  font-size: 16px; /* >=16px stops iOS zooming the page on focus */
+  line-height: 1.35;
+  max-height: 7.5rem;
+}
+.wa-embed .wa-input:focus { border: 0; outline: none; box-shadow: none; }
+.wa-embed .wa-input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #667781; }
+.wa-embed .wa-send {
+  height: 46px;
+  width: 46px;
+  border-radius: 9999px;
+  background: #00a884;
+  color: #fff;
+}
+.wa-embed .wa-send:disabled { opacity: 0.6; }

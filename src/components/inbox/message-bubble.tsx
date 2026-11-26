@@ -250,7 +250,7 @@ function MessageContent({
         <div>
           <span
             className={cn(
-              "mb-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium",
+              "wa-tpl-badge mb-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium",
               isAgent
                 ? "bg-primary-foreground/20 text-primary-foreground"
                 : "bg-primary/20 text-primary",
@@ -276,7 +276,7 @@ function MessageContent({
           {view.footer && (
             <p
               className={cn(
-                "mt-1 break-words text-[11px]",
+                "wa-tpl-footer mt-1 break-words text-[11px]",
                 isAgent ? "text-primary-foreground/70" : "text-muted-foreground",
               )}
             >
@@ -286,7 +286,7 @@ function MessageContent({
           {view.buttons.length > 0 && (
             <div
               className={cn(
-                "mt-2 flex flex-col border-t",
+                "wa-tpl-buttons mt-2 flex flex-col border-t",
                 isAgent ? "border-primary-foreground/20" : "border-border",
               )}
             >
@@ -296,7 +296,7 @@ function MessageContent({
                   <span
                     key={i}
                     className={cn(
-                      "flex items-center justify-center gap-1.5 border-t py-1.5 text-sm font-medium first:border-t-0",
+                      "wa-tpl-btn flex items-center justify-center gap-1.5 border-t py-1.5 text-sm font-medium first:border-t-0",
                       isAgent
                         ? "border-primary-foreground/20 text-primary-foreground"
                         : "border-border text-primary",
@@ -397,10 +397,10 @@ export function MessageBubble({
     >
       <div
         className={cn(
-          "relative rounded-2xl px-3 py-2",
+          "wa-bubble relative rounded-2xl px-3 py-2",
           isAgent
-            ? "rounded-br-md bg-primary text-primary-foreground"
-            : "rounded-bl-md bg-muted text-foreground",
+            ? "wa-out rounded-br-md bg-primary text-primary-foreground"
+            : "wa-in rounded-bl-md bg-muted text-foreground",
         )}
       >
         {reply && (
@@ -438,7 +438,7 @@ export function MessageBubble({
           )}
           <span
             className={cn(
-              "text-[10px]",
+              "wa-meta text-[10px]",
               // Outbound bubbles sit on the primary fill, so the
               // timestamp must read against that (not the neutral
               // foreground) — otherwise it goes low-contrast in light

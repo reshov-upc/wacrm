@@ -57,6 +57,10 @@ export async function GET(request: NextRequest) {
   const target = new URL('/embed/chat', request.nextUrl.origin)
   target.searchParams.set('c', conversationId)
   const response = NextResponse.redirect(target)
+  // Cross-site framing needs SameSite=None, which browsers only accept with
+  // Secure (HTTPS). Plain-http localhost (dev, Safari) rejects Secure
+  // cookies, so fall back to Lax there; localhost frames are same-site anyway.
+  const isHttps = request.nextUrl.protocol === 'https:'
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -68,11 +72,11 @@ export async function GET(request: NextRequest) {
           cookies.forEach(({ name, value, options }) =>
             response.cookies.set(name, value, {
               ...options,
-              sameSite: 'none',
-              secure: true,
+              sameSite: isHttps ? 'none' : 'lax',
+              secure: isHttps,
               // Partitioned (CHIPS) keeps the cookie working where plain
               // third-party cookies are being phased out.
-              partitioned: true,
+              partitioned: isHttps,
             } as Parameters<typeof response.cookies.set>[2]),
           ),
       },

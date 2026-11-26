@@ -36,6 +36,32 @@ export default function EmbedChatPage() {
 
 function EmbedChat() {
   const params = useSearchParams();
+
+  // The embed has no theme toggle and the WhatsApp look is light only.
+  useEffect(() => {
+    document.documentElement.dataset.mode = "light";
+  }, []);
+
+  // On iOS the on-screen keyboard doesn't shrink the layout viewport; Safari
+  // scrolls the page instead, pushing the header out of view. When opened as a
+  // page (not framed; the admin app sizes its own panel), follow the visible
+  // viewport so header and composer stay put above the keyboard.
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv || window.self !== window.top) return;
+    const sync = () => {
+      setViewportHeight(vv.height);
+      window.scrollTo(0, 0);
+    };
+    sync();
+    vv.addEventListener("resize", sync);
+    vv.addEventListener("scroll", sync);
+    return () => {
+      vv.removeEventListener("resize", sync);
+      vv.removeEventListener("scroll", sync);
+    };
+  }, []);
   const conversationId = params.get("c");
 
   const [conversation, setConversation] = useState<Conversation | null>(null);
@@ -125,6 +151,40 @@ function EmbedChat() {
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
+  // WhatsApp-style keyboard handling: when the on-screen keyboard opens, the
+  // viewport shrinks from the bottom and would leave the newest messages
+  // hidden behind it. If the user was reading the bottom of the thread, keep
+  // it pinned to the bottom through the resize (and when the input is focused).
+  useEffect(() => {
+    const scroller = () => document.querySelector<HTMLElement>(".wa-scroll");
+    let pinned = true;
+    const distanceFromBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight;
+    const onScroll = (e: Event) => {
+      const el = e.target as HTMLElement;
+      if (el.classList?.contains("wa-scroll")) pinned = distanceFromBottom(el) < 80;
+    };
+    const toBottom = () => {
+      const el = scroller();
+      if (el && pinned) el.scrollTop = el.scrollHeight;
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      if ((e.target as HTMLElement)?.tagName !== "TEXTAREA") return;
+      pinned = true;
+      // The keyboard animates in; follow it for a moment.
+      [50, 200, 400].forEach((ms) => setTimeout(toBottom, ms));
+    };
+    document.addEventListener("scroll", onScroll, true);
+    document.addEventListener("focusin", onFocusIn);
+    window.addEventListener("resize", toBottom);
+    window.visualViewport?.addEventListener("resize", toBottom);
+    return () => {
+      document.removeEventListener("scroll", onScroll, true);
+      document.removeEventListener("focusin", onFocusIn);
+      window.removeEventListener("resize", toBottom);
+      window.visualViewport?.removeEventListener("resize", toBottom);
+    };
+  }, []);
+
   const polledConversationId = conversation?.id;
   useEffect(() => {
     if (!polledConversationId || !active) return;
@@ -174,18 +234,21 @@ function EmbedChat() {
   );
 
   if (error || !conversationId) {
-    return <div className="flex h-screen items-center justify-center p-6 text-sm text-muted-foreground">{error ?? "Missing conversation"}</div>;
+    return <div className="flex h-dvh items-center justify-center p-6 text-sm text-muted-foreground">{error ?? "Missing conversation"}</div>;
   }
   if (!conversation) {
     return (
-      <div className="flex h-screen items-center justify-center">
+      <div className="flex h-dvh items-center justify-center">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       </div>
     );
   }
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-background">
+    <div
+      className="wa-embed fixed inset-x-0 top-0 flex h-dvh w-full overflow-hidden bg-background"
+      style={viewportHeight ? { height: viewportHeight } : undefined}
+    >
       <MessageThread
         conversation={conversation}
         contact={conversation.contact ?? null}
