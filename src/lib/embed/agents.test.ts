@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ensureAgent, EmbedAgentError } from './agents'
+import type { Tenant } from '@/lib/tenant/config'
+
+const PUBLIC_TENANT: Tenant = { id: 'default', schema: 'public', hosts: [], default: true }
+const PARENTS_TENANT: Tenant = { id: 'parents', schema: 'parents_wacrm', hosts: [] }
 
 const SHARED = 'acct-shared'
 const ANCHOR = 'anchor@example.com'
@@ -45,7 +49,7 @@ describe('ensureAgent', () => {
 
   it('creates a new agent with their scope and joins them to the shared account', async () => {
     const { db, calls } = fakeDb(anchor())
-    const result = await ensureAgent(db, { email: 'new@x.com', name: 'New', scope: 'assigned' })
+    const result = await ensureAgent(db, { email: 'new@x.com', name: 'New', scope: 'assigned' }, PUBLIC_TENANT)
     expect(result).toEqual({ userId: 'uid-new@x.com', accountId: SHARED })
     expect(calls.createUser).toHaveBeenCalledWith(
       expect.objectContaining({ email: 'new@x.com', email_confirm: true, app_metadata: { source: 'upc-gateway', inbox_scope: 'assigned' } }),
@@ -56,16 +60,16 @@ describe('ensureAgent', () => {
   it('reuses a member of the shared account and only updates a changed scope', async () => {
     const { db, calls, setMetadata } = fakeDb({ ...anchor(), 'm@x.com': { user_id: 'uid-m', account_id: SHARED } })
     setMetadata({ inbox_scope: 'assigned', other: 1 })
-    await ensureAgent(db, { email: 'm@x.com', scope: 'assigned' })
+    await ensureAgent(db, { email: 'm@x.com', scope: 'assigned' }, PUBLIC_TENANT)
     expect(calls.createUser).not.toHaveBeenCalled()
     expect(calls.updateUserById).not.toHaveBeenCalled()
-    await ensureAgent(db, { email: 'm@x.com', scope: 'all' })
+    await ensureAgent(db, { email: 'm@x.com', scope: 'all' }, PUBLIC_TENANT)
     expect(calls.updateUserById).toHaveBeenCalledWith('uid-m', { app_metadata: { inbox_scope: 'all', other: 1 } })
   })
 
   it('refuses an email that belongs to another account', async () => {
     const { db, calls } = fakeDb({ ...anchor(), 'other@x.com': { user_id: 'uid-o', account_id: 'someone-elses' } })
-    await expect(ensureAgent(db, { email: 'other@x.com', scope: 'assigned' })).rejects.toMatchObject({ status: 409 })
+    await expect(ensureAgent(db, { email: 'other@x.com', scope: 'assigned' }, PUBLIC_TENANT)).rejects.toMatchObject({ status: 409 })
     expect(calls.createUser).not.toHaveBeenCalled()
     expect(calls.updateUserById).not.toHaveBeenCalled()
   })
@@ -73,6 +77,6 @@ describe('ensureAgent', () => {
   it('maps a failed join to 409', async () => {
     const { db, calls } = fakeDb(anchor())
     calls.rpc.mockResolvedValueOnce({ error: { message: 'User account already has data' } })
-    await expect(ensureAgent(db, { email: 'new@x.com', scope: 'assigned' })).rejects.toBeInstanceOf(EmbedAgentError)
+    await expect(ensureAgent(db, { email: 'new@x.com', scope: 'assigned' }, PUBLIC_TENANT)).rejects.toBeInstanceOf(EmbedAgentError)
   })
 })

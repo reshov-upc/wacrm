@@ -1,3 +1,5 @@
+import { phoneClaimedInOtherTenant } from '@/lib/tenant/claims'
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createAdminClient } from '@supabase/supabase-js'
@@ -106,7 +108,7 @@ function metaFailure(err: unknown, step: MetaConnectStep, ctx: MetaErrorContext)
  *   { connected: false, reason: 'meta_api_error',   message: '...',
  *     meta: { code, subcode, fbtrace_id, step, field, message } }
  */
-export async function GET() {
+async function GETHandler() {
   try {
     const supabase = await createClient()
 
@@ -255,7 +257,7 @@ export async function GET() {
  * text, `meta` is what to quote to Meta support. 400 = fix it on the
  * form (token / ids / PIN), 502 = Meta has to change something.
  */
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     const { supabase, accountId, userId } = await requireRole('admin')
 
@@ -305,6 +307,15 @@ export async function POST(request: Request) {
           { status: 400 }
         )
       }
+    }
+
+    // The same number must not be connected in another tenant's schema
+    // either — the webhook routes by phone_number_id across tenants.
+    if (await phoneClaimedInOtherTenant(phone_number_id)) {
+      return NextResponse.json(
+        { error: t('whatsappConfig.numberLinkedElsewhere') },
+        { status: 409 }
+      )
     }
 
     // Reject if another account has already claimed this phone_number_id.
@@ -586,7 +597,7 @@ export async function POST(request: Request) {
  * Used by the "Reset Configuration" button to recover from a corrupted
  * encrypted token (mismatched ENCRYPTION_KEY across environments).
  */
-export async function DELETE() {
+async function DELETEHandler() {
   try {
     const { supabase, accountId } = await requireRole('admin')
 
@@ -612,3 +623,7 @@ export async function DELETE() {
     return NextResponse.json({ error: t('common.internalServerError') }, { status: 500 })
   }
 }
+
+export const GET = withTenant(GETHandler)
+export const POST = withTenant(POSTHandler)
+export const DELETE = withTenant(DELETEHandler)

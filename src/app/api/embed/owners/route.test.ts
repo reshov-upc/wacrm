@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const upsert = vi.fn()
 const del = { eq: vi.fn(), in: vi.fn() }
-vi.mock('@supabase/supabase-js', () => ({
-  createClient: () => ({
+vi.mock('@/lib/supabase/admin', () => ({
+  adminClientForSchema: () => ({
     from: () => ({
       upsert,
       delete: () => ({ eq: del.eq.mockReturnValue({ in: del.in }) }),

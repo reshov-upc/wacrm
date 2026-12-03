@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { InboxScope } from './token'
+import type { Tenant } from '@/lib/tenant/config'
 
 export class EmbedAgentError extends Error {
   constructor(message: string, readonly status: number) {
@@ -7,19 +8,55 @@ export class EmbedAgentError extends Error {
   }
 }
 
-let sharedAccount: string | undefined
+// One shared account per tenant schema.
+const sharedAccounts = new Map<string, string>()
 
 /**
- * The account the embedded inbox belongs to: the one `EMBED_USER_EMAIL`
- * is a member of. That user no longer signs anyone in; it only points here.
+ * The account the embedded inbox belongs to: the one the tenant's
+ * `embedUser` (or `EMBED_USER_EMAIL` when single-tenant) is a member of.
+ * That user no longer signs anyone in; it only points here.
  */
-export async function sharedAccountId(db: SupabaseClient): Promise<string> {
-  if (sharedAccount) return sharedAccount
-  const email = process.env.EMBED_USER_EMAIL?.toLowerCase()
+export async function sharedAccountId(db: SupabaseClient, tenant: Tenant): Promise<string> {
+  const cached = sharedAccounts.get(tenant.schema)
+  if (cached) return cached
+  const email = (tenant.embedUser || process.env.EMBED_USER_EMAIL)?.toLowerCase()
   if (!email) throw new EmbedAgentError('Embed is not configured', 500)
   const { data } = await db.from('profiles').select('account_id').eq('email', email).maybeSingle()
   if (!data?.account_id) throw new EmbedAgentError('Embed account not found', 500)
-  return (sharedAccount = data.account_id)
+  sharedAccounts.set(tenant.schema, data.account_id)
+  return data.account_id
+}
+
+// The signup trigger on auth.users only writes into `public`, so in any
+// other schema the agent's profile has to be created here.
+const hasSignupTrigger = (tenant: Tenant) => tenant.schema === 'public'
+
+async function findAuthUserId(db: SupabaseClient, email: string): Promise<string | null> {
+  for (let page = 1; page <= 50; page++) {
+    const { data, error } = await db.auth.admin.listUsers({ page, perPage: 200 })
+    if (error) return null
+    const hit = data.users.find((u) => u.email?.toLowerCase() === email)
+    if (hit) return hit.id
+    if (data.users.length < 200) break
+  }
+  return null
+}
+
+async function insertAgentProfile(
+  db: SupabaseClient,
+  { userId, email, name, accountId }: { userId: string; email: string; name?: string; accountId: string },
+) {
+  const { error } = await db.from('profiles').insert({
+    user_id: userId,
+    full_name: name ?? '',
+    email,
+    account_id: accountId,
+    account_role: 'agent',
+  })
+  if (error) {
+    console.error('[embed/agents] profile insert failed:', error.message)
+    throw new EmbedAgentError('Could not add agent to the account', 409)
+  }
 }
 
 async function profileFor(db: SupabaseClient, email: string) {
@@ -38,9 +75,32 @@ async function profileFor(db: SupabaseClient, email: string) {
 export async function ensureAgent(
   db: SupabaseClient,
   { email, name, scope }: { email: string; name?: string; scope: InboxScope },
+  tenant: Tenant,
 ): Promise<{ userId: string; accountId: string }> {
-  const accountId = await sharedAccountId(db)
+  const accountId = await sharedAccountId(db, tenant)
   let profile = await profileFor(db, email)
+
+  if (!profile && !hasSignupTrigger(tenant)) {
+    // Tenant schema: no trigger will create the profile, so do it directly.
+    // The login may already exist (another tenant, or an earlier tap).
+    const { data: created, error } = await db.auth.admin.createUser({
+      email,
+      email_confirm: true,
+      user_metadata: { full_name: name ?? '' },
+      app_metadata: { source: 'upc-gateway', inbox_scope: scope },
+    })
+    const userId = created?.user?.id ?? (error ? await findAuthUserId(db, email) : null)
+    if (!userId) throw new EmbedAgentError('Could not create agent', 500)
+    await insertAgentProfile(db, { userId, email, name, accountId })
+    if (error) {
+      // Existing login: make sure its scope matches this tenant's request.
+      const { data } = await db.auth.admin.getUserById(userId)
+      await db.auth.admin.updateUserById(userId, {
+        app_metadata: { ...data.user?.app_metadata, inbox_scope: scope },
+      })
+    }
+    return { userId, accountId }
+  }
 
   if (!profile) {
     const { error } = await db.auth.admin.createUser({

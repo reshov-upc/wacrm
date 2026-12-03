@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
@@ -23,7 +24,7 @@ const t = getT('Api')
  * Uses the account's configured provider/key (BYO). Read-only: it never
  * sends or stores anything, just hands text back to the composer.
  */
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     const { supabase, accountId, userId } = await requireRole('agent')
 
@@ -140,3 +141,5 @@ export async function POST(request: Request) {
     return toErrorResponse(err)
   }
 }
+
+export const POST = withTenant(POSTHandler)

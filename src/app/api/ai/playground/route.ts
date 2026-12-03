@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
@@ -24,7 +25,7 @@ const MAX_TURNS = 20
  * master switch is off (requireActive:false) so you can try it before
  * going live. Stateless: the client sends the running transcript each turn.
  */
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     const { supabase, accountId, userId } = await requireRole('agent')
 
@@ -99,3 +100,5 @@ export async function POST(request: Request) {
     return toErrorResponse(err)
   }
 }
+
+export const POST = withTenant(POSTHandler)

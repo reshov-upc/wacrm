@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account'
 import { decrypt } from '@/lib/whatsapp/encryption'
@@ -21,7 +22,7 @@ const EMPTY: Omit<PhoneHealth, 'state'> = {
   limit: null,
 }
 
-export async function GET() {
+async function GETHandler() {
   try {
     const { supabase, accountId, userId } = await getCurrentAccount()
 
@@ -57,3 +58,5 @@ export async function GET() {
     return toErrorResponse(err)
   }
 }
+
+export const GET = withTenant(GETHandler)

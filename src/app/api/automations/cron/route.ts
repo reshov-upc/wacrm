@@ -1,3 +1,5 @@
+import { getTenants } from '@/lib/tenant/config'
+import { runInTenant } from '@/lib/tenant/context'
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
@@ -20,7 +22,7 @@ import type { AutomationContext } from '@/lib/automations/engine'
  * only; expensive SELECT ... FOR UPDATE is avoided in favor of a
  * two-step UPDATE-by-id.
  */
-export async function GET(request: Request) {
+async function sweepCurrentTenant(request: Request) {
   const expected = process.env.AUTOMATION_CRON_SECRET
   if (!expected) {
     return NextResponse.json({ error: 'cron not configured' }, { status: 503 })
@@ -76,4 +78,29 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.json({ processed, expired, requeued })
+}
+
+/**
+ * One cron URL sweeps every tenant (schema): run the single-tenant
+ * sweep inside each tenant and report per-tenant results. The cron
+ * secret is checked first so an unauthenticated caller never reaches
+ * any schema.
+ */
+export async function GET(request: Request) {
+  const tenants = getTenants()
+  // Single-tenant deployments keep the original response shape.
+  if (tenants.length === 1) {
+    return runInTenant(tenants[0], () => sweepCurrentTenant(request))
+  }
+  const results: Record<string, unknown> = {}
+  let status = 200
+  for (const tenant of tenants) {
+    const res = await runInTenant(tenant, () => sweepCurrentTenant(request))
+    // Auth / config failures are the same for every tenant — return
+    // them as-is instead of a per-tenant map.
+    if (res.status === 401 || res.status === 503) return res
+    if (res.status >= 500) status = res.status
+    results[tenant.id] = await res.json().catch(() => null)
+  }
+  return NextResponse.json({ tenants: results }, { status })
 }

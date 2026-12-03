@@ -22,6 +22,8 @@ export interface EmbedClaims {
   name?: string
   scope: InboxScope
   phone?: string
+  /** Tenant id the gateway minted this for; must match the host's tenant. */
+  tenant?: string
   exp: number
 }
 
@@ -36,8 +38,9 @@ function sameBytes(given: Buffer, expected: Buffer): boolean {
 export function verifyEmbedToken(
   token: string | null | undefined,
   now: number = Math.floor(Date.now() / 1000),
+  secretOverride?: string,
 ): EmbedClaims | null {
-  const secret = process.env.EMBED_SHARED_SECRET
+  const secret = secretOverride || process.env.EMBED_SHARED_SECRET
   if (!secret || !token) return null
 
   const parts = token.split('.')
@@ -67,6 +70,7 @@ export function verifyEmbedToken(
       // Fail safe: only an explicit 'all' widens access.
       scope: claims.scope === 'all' ? 'all' : 'assigned',
       phone: claims.phone?.replace(/^\+/, ''),
+      tenant: typeof claims.tenant === 'string' ? claims.tenant : undefined,
       exp: claims.exp,
     }
   } catch {
@@ -80,8 +84,12 @@ export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
  * Checks `signature` (hex HMAC-SHA256 of the raw request body) from the
  * gateway. Used by POST /api/embed/owners, whose body is too big for a token.
  */
-export function verifyBodySignature(rawBody: string, signature: string | null): boolean {
-  const secret = process.env.EMBED_SHARED_SECRET
+export function verifyBodySignature(
+  rawBody: string,
+  signature: string | null,
+  secretOverride?: string,
+): boolean {
+  const secret = secretOverride || process.env.EMBED_SHARED_SECRET
   if (!secret || !signature || !/^[0-9a-f]{64}$/.test(signature)) return false
   const expected = crypto.createHmac('sha256', secret).update(rawBody).digest()
   return sameBytes(Buffer.from(signature, 'hex'), expected)

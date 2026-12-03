@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
@@ -19,7 +20,7 @@ const t = getT('Api')
  * changing the model). Returns `{ ok: true }` on success, 400 with the
  * provider's message on failure.
  */
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     const { supabase, accountId, userId } = await requireRole('admin')
 
@@ -121,3 +122,5 @@ export async function POST(request: Request) {
     return toErrorResponse(err)
   }
 }
+
+export const POST = withTenant(POSTHandler)

@@ -7,6 +7,7 @@
 // secret is never returned here — it's shown once at creation only.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { requireApiKey } from '@/lib/auth/api-context';
 import { ok, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
 import { isUuid } from '@/lib/api/v1/pagination';
@@ -17,7 +18,7 @@ import {
   checkWebhookUrl,
 } from '@/lib/webhooks/endpoints';
 
-export async function GET(
+async function GETHandler(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -45,7 +46,7 @@ export async function GET(
   }
 }
 
-export async function PATCH(
+async function PATCHHandler(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -120,7 +121,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function DELETEHandler(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -148,3 +149,7 @@ export async function DELETE(
     return toApiErrorResponse(err);
   }
 }
+
+export const GET = withTenant(GETHandler)
+export const PATCH = withTenant(PATCHHandler)
+export const DELETE = withTenant(DELETEHandler)

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { adminClientForSchema } from '@/lib/supabase/admin'
+import { tenantForRequest } from '@/lib/tenant/context'
 import { EMAIL_RE, MAX_TTL_SECONDS, verifyBodySignature } from '@/lib/embed/token'
 import { EmbedAgentError, sharedAccountId } from '@/lib/embed/agents'
 import { normalizePhone } from '@/lib/whatsapp/phone-utils'
@@ -18,8 +19,10 @@ const MAX_ITEMS = 500
  * skipped and counted so one bad phone never blocks a batch.
  */
 export async function POST(request: NextRequest) {
+  // The host picks the tenant, so each tenant's gateway key only reaches its own schema.
+  const tenant = tenantForRequest(request)
   const raw = await request.text()
-  if (!verifyBodySignature(raw, request.headers.get('x-embed-signature'))) {
+  if (!verifyBodySignature(raw, request.headers.get('x-embed-signature'), tenant.embedSecret)) {
     return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
   }
 
@@ -37,14 +40,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: `items must be an array of at most ${MAX_ITEMS}` }, { status: 400 })
   }
 
-  const admin = createAdminClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false } },
-  )
+  const admin = adminClientForSchema(tenant.schema)
   let accountId: string
   try {
-    accountId = await sharedAccountId(admin)
+    accountId = await sharedAccountId(admin, tenant)
   } catch (err) {
     const status = err instanceof EmbedAgentError ? err.status : 500
     return NextResponse.json({ error: 'Embed is not configured' }, { status })

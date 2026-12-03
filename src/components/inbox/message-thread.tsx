@@ -73,6 +73,7 @@ import {
   isTempMessage,
   newTempMessageId,
 } from "@/lib/inbox/optimistic-messages";
+import { getBrowserSchema } from "@/lib/tenant/browser";
 
 const MESSAGE_PAGE_SIZE = 200;
 
@@ -474,7 +475,7 @@ export function MessageThread({
         "postgres_changes",
         {
           event: "INSERT",
-          schema: "public",
+          schema: getBrowserSchema(),
           table: "message_reactions",
           filter: `conversation_id=eq.${conversationId}`,
         },
@@ -504,7 +505,7 @@ export function MessageThread({
         "postgres_changes",
         {
           event: "UPDATE",
-          schema: "public",
+          schema: getBrowserSchema(),
           table: "message_reactions",
           filter: `conversation_id=eq.${conversationId}`,
         },
@@ -517,7 +518,7 @@ export function MessageThread({
         "postgres_changes",
         {
           event: "DELETE",
-          schema: "public",
+          schema: getBrowserSchema(),
           table: "message_reactions",
           filter: `conversation_id=eq.${conversationId}`,
         },

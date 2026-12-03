@@ -111,7 +111,7 @@ describe('POST /api/whatsapp/templates/sync', () => {
   it('updates an existing row without taking over its author', async () => {
     localTemplates = [{ id: 'local-1' }]
 
-    const res = await POST()
+    const res = await POST(new Request('http://localhost/'))
     const body = await res.json()
 
     expect(body).toMatchObject({ success: true, updated: 1, inserted: 0 })
@@ -126,7 +126,7 @@ describe('POST /api/whatsapp/templates/sync', () => {
   })
 
   it('records the syncing admin as the author of a newly imported row', async () => {
-    const res = await POST()
+    const res = await POST(new Request('http://localhost/'))
     const body = await res.json()
 
     expect(body).toMatchObject({ success: true, inserted: 1, updated: 0 })
@@ -140,7 +140,7 @@ describe('POST /api/whatsapp/templates/sync', () => {
   it('still syncs when the account holds duplicate rows for the same name and language', async () => {
     localTemplates = [{ id: 'newest' }, { id: 'older' }]
 
-    const res = await POST()
+    const res = await POST(new Request('http://localhost/'))
     const body = await res.json()
 
     expect(body).toMatchObject({ success: true, updated: 1, errors: [] })

@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
@@ -25,7 +26,7 @@ const t = getT('Api')
 // endpoint reuses. This route is a thin adapter: resolve the
 // conversation, delegate, then map `SendMessageError` back onto the
 // dashboard's internal `{ error }` shape.
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     // Requires the 'agent' role, matching both `canSendMessages` and the
     // `messages_modify` RLS policy (migration 017).
@@ -243,3 +244,5 @@ async function findOrCreateConversation(
 
   return created.id
 }
+
+export const POST = withTenant(POSTHandler)

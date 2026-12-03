@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { adminClientForSchema } from '@/lib/supabase/admin'
+import { tenantForRequest, TenantError } from '@/lib/tenant/context'
 import { verifyEmbedToken } from '@/lib/embed/token'
 import { resolveEmbedConversationId } from '@/lib/embed/resolve'
 import { ensureAgent, EmbedAgentError } from '@/lib/embed/agents'
@@ -18,19 +19,28 @@ import { SendMessageError } from '@/lib/whatsapp/send-message'
  * sends them when wacrm is framed from another origin (the admin app).
  */
 export async function GET(request: NextRequest) {
-  const claims = verifyEmbedToken(request.nextUrl.searchParams.get('token'))
-  if (!claims) {
+  // The host picks the tenant (schema). Each tenant can have its own embed
+  // secret, so a token minted for one tenant is useless on another host.
+  let tenant
+  try {
+    tenant = tenantForRequest(request)
+  } catch (err) {
+    if (err instanceof TenantError) return new NextResponse(err.message, { status: err.status })
+    throw err
+  }
+  const claims = verifyEmbedToken(
+    request.nextUrl.searchParams.get('token'),
+    undefined,
+    tenant.embedSecret,
+  )
+  if (!claims || (claims.tenant && claims.tenant !== tenant.id)) {
     return new NextResponse('Invalid or expired link', { status: 401 })
   }
 
-  const admin = createAdminClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false } },
-  )
+  const admin = adminClientForSchema(tenant.schema)
   let accountId: string
   try {
-    ;({ accountId } = await ensureAgent(admin, claims))
+    ;({ accountId } = await ensureAgent(admin, claims, tenant))
   } catch (err) {
     if (err instanceof EmbedAgentError) {
       return new NextResponse(err.message, { status: err.status })

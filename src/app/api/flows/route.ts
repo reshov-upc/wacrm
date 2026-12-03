@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
@@ -31,7 +32,7 @@ async function requireUser(): Promise<
   return { ok: true, userId: user.id, supabase }
 }
 
-export async function GET() {
+async function GETHandler() {
   const guard = await requireUser()
   if (!guard.ok) {
     return NextResponse.json(guard.body, { status: guard.status })
@@ -48,7 +49,7 @@ export async function GET() {
   return NextResponse.json({ flows: data ?? [] })
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   // Creating a flow is a write — the RLS flows_insert policy requires
   // `agent`, but this route inserts via the service-role client which
   // bypasses RLS, so the role must be enforced here.
@@ -180,3 +181,6 @@ export async function POST(request: Request) {
   }
   return NextResponse.json({ flow: data }, { status: 201 })
 }
+
+export const GET = withTenant(GETHandler)
+export const POST = withTenant(POSTHandler)
