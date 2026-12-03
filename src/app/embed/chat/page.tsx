@@ -40,6 +40,7 @@ function EmbedChat() {
   // The embed has no theme toggle and the WhatsApp look is light only.
   useEffect(() => {
     document.documentElement.dataset.mode = "light";
+    document.documentElement.dataset.wa = "1";
   }, []);
 
   // On iOS the on-screen keyboard doesn't shrink the layout viewport; Safari
@@ -81,7 +82,7 @@ function EmbedChat() {
         .maybeSingle();
       if (cancelled) return;
       if (loadError || !data) {
-        setError("Session expired, reopen the chat");
+        setError("This chat isn't assigned to you, or the session expired. Reopen it.");
         return;
       }
       setConversation(normalizeConversation(data));

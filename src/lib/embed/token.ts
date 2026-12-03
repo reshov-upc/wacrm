@@ -1,26 +1,36 @@
 import crypto from 'node:crypto'
 
 /**
- * Short-lived token the admin app's backend (upc-gateway) mints so an admin
- * can open the embedded chat panel without typing a wacrm password.
+ * Short-lived token the admin app's backend (upc-gateway) mints so an agent
+ * can open the embedded wacrm inbox without typing a wacrm password.
  *
  * Format: standard HS256 JWT signed with `EMBED_SHARED_SECRET`.
- * Claims: `phone` (nanny/client number, digits, country code first),
- * optional `name`, `exp` (unix seconds, max MAX_TTL_SECONDS ahead).
+ * Claims: `email` (the agent, required), optional `name`, `scope`
+ * ('all' sees every chat, 'assigned' only their own; anything else is
+ * treated as 'assigned'), optional `phone` (digits, country code first,
+ * opens that chat directly), `exp` (unix seconds, max MAX_TTL_SECONDS ahead).
  *
  * The secret is required: with no secret configured every token is
  * rejected (fail closed), same stance as the Meta webhook signature.
  */
 export const MAX_TTL_SECONDS = 10 * 60
 
+export type InboxScope = 'all' | 'assigned'
+
 export interface EmbedClaims {
-  phone: string
+  email: string
   name?: string
+  scope: InboxScope
+  phone?: string
   exp: number
 }
 
 function b64urlDecode(input: string): Buffer {
   return Buffer.from(input.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
+}
+
+function sameBytes(given: Buffer, expected: Buffer): boolean {
+  return given.length === expected.length && crypto.timingSafeEqual(given, expected)
 }
 
 export function verifyEmbedToken(
@@ -42,22 +52,37 @@ export function verifyEmbedToken(
       .createHmac('sha256', secret)
       .update(`${header}.${payload}`)
       .digest()
-    const given = b64urlDecode(signature)
-    if (given.length !== expected.length) return null
-    if (!crypto.timingSafeEqual(given, expected)) return null
+    if (!sameBytes(b64urlDecode(signature), expected)) return null
 
     const claims = JSON.parse(b64urlDecode(payload).toString('utf8'))
     if (typeof claims.exp !== 'number' || claims.exp <= now) return null
     if (claims.exp > now + MAX_TTL_SECONDS) return null
-    if (typeof claims.phone !== 'string' || !/^\+?\d{8,15}$/.test(claims.phone)) {
+    if (typeof claims.email !== 'string' || !EMAIL_RE.test(claims.email)) return null
+    if (claims.phone !== undefined && (typeof claims.phone !== 'string' || !/^\+?\d{8,15}$/.test(claims.phone))) {
       return null
     }
     return {
-      phone: claims.phone.replace(/^\+/, ''),
+      email: claims.email.toLowerCase(),
       name: typeof claims.name === 'string' ? claims.name.slice(0, 120) : undefined,
+      // Fail safe: only an explicit 'all' widens access.
+      scope: claims.scope === 'all' ? 'all' : 'assigned',
+      phone: claims.phone?.replace(/^\+/, ''),
       exp: claims.exp,
     }
   } catch {
     return null
   }
+}
+
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/**
+ * Checks `signature` (hex HMAC-SHA256 of the raw request body) from the
+ * gateway. Used by POST /api/embed/owners, whose body is too big for a token.
+ */
+export function verifyBodySignature(rawBody: string, signature: string | null): boolean {
+  const secret = process.env.EMBED_SHARED_SECRET
+  if (!secret || !signature || !/^[0-9a-f]{64}$/.test(signature)) return false
+  const expected = crypto.createHmac('sha256', secret).update(rawBody).digest()
+  return sameBytes(Buffer.from(signature, 'hex'), expected)
 }

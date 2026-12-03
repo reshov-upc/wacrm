@@ -42,6 +42,19 @@ export async function middleware(request: NextRequest) {
     return response
   }
 
+  // Embedded-inbox agents (scope set server-side in app_metadata) may only
+  // use /embed, /auth and the API; anything else goes back to their inbox.
+  const path = request.nextUrl.pathname
+  if (
+    user?.app_metadata?.inbox_scope === 'assigned' &&
+    !['/embed/', '/auth/', '/api/'].some((p) => path.startsWith(p))
+  ) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/embed/inbox'
+    url.search = ''
+    return withRefreshedCookies(NextResponse.redirect(url))
+  }
+
   // Auth pages - redirect to dashboard if already logged in.
   // Exception: when an invite token is in the query string we
   // send the already-signed-in user to /join/<token> instead so
@@ -72,7 +85,7 @@ export async function middleware(request: NextRequest) {
   // Protected pages - redirect to login if not authenticated
   // Every top-level route under src/app/(dashboard)/ belongs here —
   // middleware.test.ts reads that directory and fails on a missing one.
-  const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/pipelines', '/broadcasts', '/automations', '/flows', '/agents', '/notifications', '/settings', '/embed/chat']
+  const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/pipelines', '/broadcasts', '/automations', '/flows', '/agents', '/notifications', '/settings', '/embed/chat', '/embed/inbox']
   if (!user && protectedPaths.some(path => request.nextUrl.pathname.startsWith(path))) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'

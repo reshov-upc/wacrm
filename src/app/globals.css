@@ -332,3 +332,149 @@ html[data-theme="rose"] {
   color: #fff;
 }
 .wa-embed .wa-send:disabled { opacity: 0.6; }
+
+/* ---- /embed/inbox: chat list + WhatsApp layout ------------------------
+ * Phone (< lg): Android WhatsApp - green bar, tabs under it, white list.
+ * Desktop (>= lg): WhatsApp Web - grey bars, white list, beige chat pane. */
+.wa-embed .wa-list { background: #fff; border-color: #e9edef; width: 100%; }
+.wa-embed .wa-list-top {
+  background: #008069; color: #fff;
+  padding: 14px 16px 10px; font-size: 1.25rem; font-weight: 600;
+}
+.wa-embed .wa-tabs { background: #008069; border: 0; }
+.wa-embed .wa-tab { color: rgb(255 255 255 / 0.7); border: 0; border-bottom: 3px solid transparent; text-transform: uppercase; font-size: 0.8125rem; letter-spacing: 0.02em; }
+.wa-embed .wa-tab[data-active="true"] { color: #fff; border-bottom-color: #fff; }
+.wa-embed .wa-tab .wa-badge { background: #fff; color: #008069; }
+
+/* search: grey pill, no border */
+.wa-embed .wa-search { border: 0; padding: 8px 12px 4px; }
+.wa-embed .wa-search input { background: #f0f2f5; border: 0; border-radius: 9999px; height: 36px; }
+.wa-embed .wa-filters { padding-bottom: 4px; }
+
+
+/* rows */
+.wa-embed .wa-item { align-items: center; padding: 10px 16px; border-left: 0; position: relative; }
+.wa-embed .wa-item:hover { background: #f5f6f6; }
+.wa-embed .wa-item-active, .wa-embed .wa-item-active:hover { background: #f0f2f5; border-left: 0; }
+.wa-embed .wa-item > div:last-child { border-bottom: 1px solid #e9edef; padding: 2px 0 12px; margin-bottom: -10px; }
+.wa-embed .wa-avatar { height: 49px; width: 49px; background: #dfe5e7; color: #54656f; font-size: 1.125rem; }
+.wa-embed .wa-name { font-size: 1.0625rem; font-weight: 400; color: #111b21; }
+.wa-embed .wa-time { font-size: 0.75rem; color: #667781; }
+.wa-embed .wa-preview { font-size: 0.875rem; color: #667781; }
+.wa-embed .wa-status-dot { display: none; }
+.wa-embed .wa-item-unread .wa-time { color: #00a884; }
+.wa-embed .wa-item-unread .wa-preview { color: #111b21; }
+.wa-embed .wa-badge { background: #25d366; color: #fff; height: 20px; min-width: 20px; font-size: 0.75rem; font-weight: 500; }
+
+/* empty chat pane (desktop) */
+.wa-embed .wa-empty { background: #f0f2f5; border-bottom: 6px solid #25d366; }
+.wa-embed .wa-empty > div { background: #dfe5e7; }
+
+@media (min-width: 1024px) {
+  .wa-embed .wa-list-pane { flex: none; width: 34%; min-width: 340px; max-width: 480px; }
+  .wa-embed .wa-list-top { background: #f0f2f5; color: #111b21; padding: 16px; }
+  .wa-embed .wa-tabs { background: #fff; border-bottom: 1px solid #e9edef; }
+  .wa-embed .wa-tab { color: #667781; border-bottom-color: transparent; text-transform: none; font-size: 0.875rem; }
+  .wa-embed .wa-tab[data-active="true"] { color: #00a884; border-bottom-color: #00a884; }
+  .wa-embed .wa-tab .wa-badge { background: #25d366; color: #fff; }
+  /* chat header turns grey like WhatsApp Web */
+  .wa-embed .wa-header { background: #f0f2f5; color: #111b21; border-bottom: 1px solid #e9edef; }
+  .wa-embed .wa-header button:hover { background: rgb(17 27 33 / 0.06); }
+  .wa-embed .wa-header p { color: #667781; opacity: 1; }
+}
+
+/* ---- /embed: closer to the real thing --------------------------------- */
+.wa-embed { font-family: "Segoe UI", "Helvetica Neue", Helvetica, "Lucida Grande", Arial, Ubuntu, Cantarell, "Fira Sans", sans-serif; }
+
+/* default avatar: white silhouette on grey, hides the initial */
+.wa-embed .wa-avatar {
+  font-size: 0;
+  background: #dfe5e7 url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 212 212'><path fill='%23fff' d='M106 106c19 0 35-16 35-35s-16-35-35-35-35 16-35 35 16 35 35 35zm0 18c-23 0-70 12-70 35v18h140v-18c0-23-47-35-70-35z'/></svg>") center / 100% no-repeat;
+}
+.wa-embed .wa-header .wa-avatar { height: 40px; width: 40px; }
+.wa-embed .wa-header h2 { font-weight: 400; }
+.wa-embed .wa-header p { font-size: 0.8125rem; }
+
+/* messages: tight runs, a gap between senders, side gutters like WhatsApp */
+.wa-embed .wa-scroll { padding: 10px 8px; }
+.wa-embed .wa-msgs { display: flex; flex-direction: column; gap: 2px; }
+.wa-embed .wa-msgs > * { margin: 0 !important; }
+.wa-embed .wa-msgs > *:has(.wa-tail) { margin-top: 10px !important; }
+.wa-embed .wa-date { border-radius: 7.5px; padding: 5px 12px; font-size: 0.78rem; font-weight: 400; margin-top: 4px; }
+
+/* bubble: 7.5px corners, tail only on the first of a run */
+.wa-embed .wa-bubble { border-radius: 7.5px; padding: 6px 7px 8px 9px; font-size: 14.2px; line-height: 19px; }
+.wa-embed .wa-bubble p { font-size: 14.2px; line-height: 19px; }
+.wa-embed .wa-in, .wa-embed .wa-out { border-radius: 7.5px; }
+.wa-embed .wa-tail::before { content: ""; position: absolute; top: 0; width: 8px; height: 13px; }
+.wa-embed .wa-tail.wa-in { border-top-left-radius: 0; }
+.wa-embed .wa-tail.wa-out { border-top-right-radius: 0; }
+.wa-embed .wa-tail.wa-in::before { left: -8px; background: #fff; clip-path: polygon(100% 0, 0 0, 100% 100%); }
+.wa-embed .wa-tail.wa-out::before { right: -8px; background: #d9fdd3; clip-path: polygon(0 0, 100% 0, 0 100%); }
+
+/* time + ticks sit in the bubble's bottom-right corner, inline with the text */
+.wa-embed .wa-meta-row { position: absolute; right: 7px; bottom: 3px; margin: 0; gap: 3px; }
+.wa-embed .wa-meta { font-size: 11px; line-height: 15px; }
+.wa-embed .wa-meta-row svg { width: 16px; height: 16px; }
+.wa-embed .wa-pad { display: inline-block; width: 78px; }
+.wa-embed .wa-bubble:not(.wa-text) { padding-bottom: 22px; }
+.wa-embed .wa-meta-row svg.text-muted-foreground { color: #667781; }
+.wa-embed .wa-tick-read { color: #53bdeb; }
+
+@media (min-width: 1024px) {
+  .wa-embed .wa-scroll { padding: 16px 7%; }
+  .wa-embed .wa-composer { padding: 10px 16px; }
+  .wa-embed .wa-pill { border-radius: 8px; box-shadow: none; }
+  .wa-embed .wa-send { background: transparent; color: #54656f; }
+}
+
+/* ---- /embed: current WhatsApp Web design (white, chips, rounded rows) --- */
+.wa-embed .wa-list-top { background: #fff; color: #1daa61; padding: 16px 16px 4px; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; }
+.wa-embed .wa-list { border-right: 1px solid #e9edef; }
+.wa-embed .wa-search { padding: 8px 16px 0; }
+.wa-embed .wa-search input { height: 40px; font-size: 0.9375rem; }
+
+/* tabs and filters are outlined chips; the active one is soft green */
+.wa-embed .wa-tabs { background: #fff; border: 0; padding: 8px 16px 0; gap: 8px; }
+.wa-embed .wa-tab { flex: none; padding: 5px 14px; border: 1px solid #d1d7db; border-radius: 9999px; color: #54656f; text-transform: none; font-size: 0.9375rem; font-weight: 500; letter-spacing: 0; }
+.wa-embed .wa-tab[data-active="true"] { background: #d9fdd3; border-color: #d9fdd3; color: #0a6b3d; }
+.wa-embed .wa-tab .wa-badge { background: #25d366; color: #fff; }
+.wa-embed .wa-filters { flex-wrap: nowrap; overflow-x: auto; gap: 8px; padding: 4px 0 8px; scrollbar-width: none; }
+.wa-embed .wa-filters::-webkit-scrollbar { display: none; }
+.wa-embed .wa-chip { flex: none; background: #fff; border: 1px solid #d1d7db; border-radius: 9999px; color: #54656f; height: 32px; padding: 0 14px; font-size: 0.9375rem; font-weight: 500; white-space: nowrap; }
+.wa-embed .wa-chip:hover { background: #f0f2f5; }
+.wa-embed .wa-chip[data-active="true"] { background: #d9fdd3; border-color: #d9fdd3; color: #0a6b3d; }
+
+/* rows: no dividers, rounded highlight */
+.wa-embed .wa-item { margin: 0 8px; width: calc(100% - 16px); border-radius: 12px; padding: 10px 8px; }
+.wa-embed .wa-item > div:last-child { border-bottom: 0; padding: 0; margin: 0; }
+.wa-embed .wa-item-active, .wa-embed .wa-item-active:hover { background: #f0f2f5; }
+.wa-embed .wa-preview { font-size: 0.9375rem; }
+
+/* chat header: white */
+.wa-embed .wa-header { background: #fff; color: #111b21; border-bottom: 1px solid #e9edef; }
+.wa-embed .wa-header * { color: inherit; }
+.wa-embed .wa-header p { color: #667781; opacity: 1; }
+.wa-embed .wa-header button:hover { background: rgb(17 27 33 / 0.06); }
+.wa-embed .wa-date { text-transform: none; font-weight: 500; color: #54656f; font-size: 0.8125rem; }
+
+/* message box: one white pill with the attach buttons and send inside it */
+.wa-embed .wa-composer { background: transparent; padding: 8px 12px 12px; }
+.wa-embed .wa-row { background: #fff; border-radius: 24px; padding: 4px 6px; align-items: flex-end; box-shadow: 0 1px 0.5px rgb(11 20 26 / 0.13); }
+.wa-embed .wa-pill { box-shadow: none; background: transparent; border-radius: 0; padding: 0; }
+.wa-embed .wa-send { background: transparent; color: #54656f; height: 40px; width: 40px; }
+.wa-embed .wa-send:not(:disabled) { color: #00a884; }
+.wa-embed .wa-actions button { color: #54656f; }
+
+/* attach popup (portaled to <body>, so keyed off <html data-wa>) */
+html[data-wa] .wa-attach { padding: 6px 12px; font-size: 0.9375rem; color: #111b21; border-radius: 8px; }
+html[data-wa] .wa-attach svg { box-sizing: content-box; width: 20px; height: 20px; padding: 9px; margin-right: 14px; border-radius: 9999px; color: #fff; }
+html[data-wa] .wa-attach-doc svg { background: #7f66ff; }
+html[data-wa] .wa-attach-photo svg { background: #007bfc; }
+html[data-wa] .wa-attach-video svg { background: #ff2e74; }
+html[data-wa] .wa-attach-voice svg { background: #ff7a00; }
+@media (min-width: 1024px) {
+  .wa-embed .wa-pill > .wa-actions { order: 0; padding-left: 4px; }
+}
+.wa-embed .wa-list-top { font-size: 1.25rem; }
+.wa-embed .wa-list-phone { display: block; margin-top: 2px; color: #667781; font-size: 0.8125rem; font-weight: 400; letter-spacing: 0; }

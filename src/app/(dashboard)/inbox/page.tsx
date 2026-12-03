@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useState, useCallback, useEffect, useRef } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -15,6 +15,8 @@ import { parseInboxFilter } from "@/lib/inbox/inbox-filters";
 import { MessageThread } from "@/components/inbox/message-thread";
 import { ContactSidebar } from "@/components/inbox/contact-sidebar";
 import { toast } from "sonner";
+import { useMyPhones } from "@/lib/embed/use-my-phones";
+import { normalizePhone } from "@/lib/whatsapp/phone-utils";
 import { WifiOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -48,6 +50,10 @@ function InboxPageInner() {
   const t = useTranslations("Inbox.page");
   const router = useRouter();
   const searchParams = useSearchParams();
+  // The same page also serves /embed/inbox (the admin app's WhatsApp tab):
+  // no dashboard chrome, no contact sidebar, links stay under /embed.
+  const embed = usePathname().startsWith("/embed");
+  const base = embed ? "/embed/inbox" : "/inbox";
   /**
    * `?c=<id>` deep-link support. Used when landing here from the
    * dashboard's recent-conversations list so the right thread opens
@@ -71,6 +77,26 @@ function InboxPageInner() {
    * once on conversationId-change as usual.
    */
   const [resyncToken, setResyncToken] = useState(0);
+
+  // Embedded agents limited to their own chats get two tabs: chats they own
+  // ("My chats") and the ones nobody owns yet. null = no tabs (not scoped).
+  const myPhones = useMyPhones(embed, resyncToken);
+  const [tab, setTab] = useState<"mine" | "unassigned">("mine");
+  // The business number shown under the embed's title (same endpoint the settings page uses).
+  const [accountPhone, setAccountPhone] = useState<string | null>(null);
+  useEffect(() => {
+    if (!embed) return;
+    fetch("/api/whatsapp/health", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setAccountPhone(d?.displayPhoneNumber ?? null))
+      .catch(() => {});
+  }, [embed]);
+  const isMine = (c: Conversation) => !!myPhones?.has(normalizePhone(c.contact?.phone ?? ""));
+  const shownConversations = myPhones
+    ? conversations.filter((c) => isMine(c) === (tab === "mine"))
+    : conversations;
+  const unreadChats = (mine: boolean) =>
+    conversations.filter((c) => isMine(c) === mine && c.unread_count > 0).length;
 
   /**
    * Whether the desktop contact sidebar (tags / deals / notes) is shown.
@@ -203,6 +229,11 @@ function InboxPageInner() {
 
   // Check WhatsApp connection status on mount
   useEffect(() => {
+    // The embed has no whatsapp_config access (closed to scoped agents).
+    if (embed) {
+      setWhatsappConnected(true);
+      return;
+    }
     const checkConnection = async () => {
       const supabase = createClient();
       const {
@@ -239,7 +270,7 @@ function InboxPageInner() {
     };
 
     checkConnection();
-  }, []);
+  }, [embed]);
 
   // Handle realtime message events
   const handleMessageEvent = useCallback(
@@ -504,9 +535,9 @@ function InboxPageInner() {
       // Reflect the selection in the URL so a refresh lands the user
       // back in the same thread, and so copy-paste links work. Use
       // replace() to avoid polluting browser history with every click.
-      router.replace(`/inbox?c=${conv.id}`, { scroll: false });
+      router.replace(`${base}?c=${conv.id}`, { scroll: false });
     },
-    [activeConversation?.id, router]
+    [activeConversation?.id, router, base]
   );
 
   // Mobile "back" — deselect the conversation so the list pane comes
@@ -519,8 +550,8 @@ function InboxPageInner() {
     // Clearing the ref lets the deep-link auto-selector fire again if
     // the user later visits /inbox?c=<same-id> — desirable UX.
     autoSelectedForDeepLinkRef.current = null;
-    router.replace("/inbox", { scroll: false });
-  }, [router]);
+    router.replace(base, { scroll: false });
+  }, [router, base]);
 
 
   const handleMessagesLoaded = useCallback(
@@ -588,7 +619,12 @@ function InboxPageInner() {
   const hasActiveConv = !!activeConversation;
 
   return (
-    <div className="-m-4 flex h-[calc(100vh-3.5rem)] flex-col overflow-hidden sm:-m-6">
+    <div
+      className={cn(
+        "flex flex-col overflow-hidden",
+        embed ? "h-dvh" : "-m-4 h-[calc(100vh-3.5rem)] sm:-m-6",
+      )}
+    >
       {/* WhatsApp connection banner — in the flex column, not absolute,
           so it pushes the panels down instead of overlapping them. */}
       {whatsappConnected === false && (
@@ -606,17 +642,56 @@ function InboxPageInner() {
             thread can occupy the full width. Always visible on lg+. */}
         <div
           className={cn(
-            "flex h-full min-w-0 flex-1 lg:flex-none",
+            "wa-list-pane flex h-full min-w-0 flex-1 lg:flex-none",
             hasActiveConv ? "hidden lg:flex" : "flex",
           )}
         >
           <ConversationList
             activeConversationId={activeConversation?.id ?? null}
             onSelect={handleSelectConversation}
-            conversations={conversations}
+            conversations={shownConversations}
             onConversationsLoaded={handleConversationsLoaded}
             resyncToken={resyncToken}
             initialFilter={parseInboxFilter(searchParams.get("filter"))}
+            whatsappTime={embed}
+            header={
+              embed && (
+                <>
+                  <div className="wa-list-top">
+                    Maasi Nanny WhatsApp
+                    {accountPhone && <span className="wa-list-phone">{accountPhone}</span>}
+                  </div>
+                  {myPhones && (
+                    <div className="wa-tabs flex border-b border-border">
+                      {(["mine", "unassigned"] as const).map((key) => {
+                        const unread = unreadChats(key === "mine");
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => setTab(key)}
+                            data-active={tab === key}
+                            className={cn(
+                              "wa-tab flex-1 px-3 py-2 text-sm font-medium",
+                              tab === key
+                                ? "border-b-2 border-primary text-foreground"
+                                : "text-muted-foreground",
+                            )}
+                          >
+                            {key === "mine" ? "My chats" : "Unassigned"}
+                            {unread > 0 && (
+                              <span className="wa-badge ml-1.5 rounded-full bg-primary px-1.5 text-xs text-primary-foreground">
+                                {unread}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )
+            }
           />
         </div>
 
@@ -658,7 +733,7 @@ function InboxPageInner() {
             agent hasn't collapsed it via the thread-header toggle (#258).
             Below `lg` it isn't rendered at all (`panelFits`), so the
             toggle — which is itself desktop-only — never affects it. */}
-        {contactPanelOpen && panelFits && (
+        {contactPanelOpen && panelFits && !embed && (
           <div className="hidden lg:block">
             <ContactSidebar contact={activeContact} />
           </div>

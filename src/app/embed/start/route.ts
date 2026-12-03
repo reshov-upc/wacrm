@@ -3,23 +3,23 @@ import { createServerClient } from '@supabase/ssr'
 import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { verifyEmbedToken } from '@/lib/embed/token'
 import { resolveEmbedConversationId } from '@/lib/embed/resolve'
+import { ensureAgent, EmbedAgentError } from '@/lib/embed/agents'
 import { SendMessageError } from '@/lib/whatsapp/send-message'
 
 /**
  * GET /embed/start?token=<jwt>
  *
  * Entry point for the iframe in the admin app. Verifies the short-lived
- * token minted by the gateway, signs in the dedicated embed user
- * (`EMBED_USER_EMAIL`, a normal wacrm team member) and redirects to the
- * chat page for the requested phone number.
+ * token minted by the gateway, finds or creates that agent's own wacrm user
+ * (see ensureAgent), signs them in and redirects to the inbox, or to the
+ * chat for the requested phone number.
  *
  * Session cookies are written with SameSite=None; Secure so the browser
  * sends them when wacrm is framed from another origin (the admin app).
  */
 export async function GET(request: NextRequest) {
   const claims = verifyEmbedToken(request.nextUrl.searchParams.get('token'))
-  const email = process.env.EMBED_USER_EMAIL
-  if (!claims || !email) {
+  if (!claims) {
     return new NextResponse('Invalid or expired link', { status: 401 })
   }
 
@@ -28,34 +28,41 @@ export async function GET(request: NextRequest) {
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
     { auth: { persistSession: false } },
   )
+  let accountId: string
+  try {
+    ;({ accountId } = await ensureAgent(admin, claims))
+  } catch (err) {
+    if (err instanceof EmbedAgentError) {
+      return new NextResponse(err.message, { status: err.status })
+    }
+    console.error('[embed/start] ensureAgent failed:', err)
+    return new NextResponse('Could not prepare agent', { status: 500 })
+  }
+
   const { data: link, error: linkError } = await admin.auth.admin.generateLink({
     type: 'magiclink',
-    email,
+    email: claims.email,
   })
   const tokenHash = link?.properties?.hashed_token
   if (linkError || !tokenHash) {
     console.error('[embed/start] generateLink failed:', linkError?.message)
-    return new NextResponse('Embed user not available', { status: 500 })
+    return new NextResponse('Could not start session', { status: 500 })
   }
 
-  // Resolve the conversation here (service role, no extra browser round
-  // trip) so the chat page can load it straight away.
-  const embedUserId = link?.user?.id
-  let conversationId: string | null = null
-  try {
-    conversationId = embedUserId
-      ? await resolveEmbedConversationId(admin, embedUserId, claims.phone, claims.name)
-      : null
-  } catch (err) {
-    const message = err instanceof SendMessageError ? err.message : 'Could not load chat'
-    return new NextResponse(message, { status: err instanceof SendMessageError ? err.status : 500 })
+  // With a phone, resolve the conversation here (service role, no extra
+  // browser round trip) so the chat page can load it straight away.
+  // Without one, open the inbox.
+  const target = new URL(claims.phone ? '/embed/chat' : '/embed/inbox', request.nextUrl.origin)
+  if (claims.phone) {
+    try {
+      const conversationId = await resolveEmbedConversationId(admin, accountId, claims.phone, claims.name)
+      if (!conversationId) return new NextResponse('Could not load chat', { status: 500 })
+      target.searchParams.set('c', conversationId)
+    } catch (err) {
+      const message = err instanceof SendMessageError ? err.message : 'Could not load chat'
+      return new NextResponse(message, { status: err instanceof SendMessageError ? err.status : 500 })
+    }
   }
-  if (!conversationId) {
-    return new NextResponse('Embed user is not linked to an account', { status: 500 })
-  }
-
-  const target = new URL('/embed/chat', request.nextUrl.origin)
-  target.searchParams.set('c', conversationId)
   const response = NextResponse.redirect(target)
   // Cross-site framing needs SameSite=None, which browsers only accept with
   // Secure (HTTPS). Plain-http localhost (dev, Safari) rejects Secure

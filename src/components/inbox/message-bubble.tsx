@@ -53,6 +53,8 @@ interface MessageBubbleProps {
    * stays inline and non-clickable.
    */
   onOpenMedia?: (messageId: string) => void;
+  /** First bubble of a run from the same sender (WhatsApp draws a tail on it). */
+  tail?: boolean;
 }
 
 /**
@@ -150,7 +152,7 @@ function StatusIcon({
     case "delivered":
       return <CheckCheck className="h-3 w-3 text-muted-foreground" />;
     case "read":
-      return <CheckCheck className="h-3 w-3 text-blue-400" />;
+      return <CheckCheck className="wa-tick-read h-3 w-3 text-blue-400" />;
     case "failed":
       return (
         <span className="inline-flex" title={title ?? undefined}>
@@ -185,6 +187,7 @@ function MessageContent({
       return (
         <p className="whitespace-pre-wrap break-words text-sm">
           <LinkifyText text={message.content_text ?? ""} isAgent={isAgent} />
+          <span className="wa-pad" aria-hidden />
         </p>
       );
 
@@ -379,6 +382,7 @@ export function MessageBubble({
   reactions,
   onToggleReaction,
   onOpenMedia,
+  tail = false,
 }: MessageBubbleProps) {
   const t = useTranslations("Inbox.bubble");
 
@@ -398,6 +402,8 @@ export function MessageBubble({
       <div
         className={cn(
           "wa-bubble relative rounded-2xl px-3 py-2",
+          tail && "wa-tail",
+          message.content_type === "text" && "wa-text",
           isAgent
             ? "wa-out rounded-br-md bg-primary text-primary-foreground"
             : "wa-in rounded-bl-md bg-muted text-foreground",
@@ -419,7 +425,7 @@ export function MessageBubble({
         />
         <div
           className={cn(
-            "mt-1 flex items-center gap-1",
+            "wa-meta-row mt-1 flex items-center gap-1",
             isAgent ? "justify-end" : "justify-start",
           )}
         >
