@@ -79,4 +79,36 @@ describe('ensureAgent', () => {
     calls.rpc.mockResolvedValueOnce({ error: { message: 'User account already has data' } })
     await expect(ensureAgent(db, { email: 'new@x.com', scope: 'assigned' }, PUBLIC_TENANT)).rejects.toBeInstanceOf(EmbedAgentError)
   })
+
+  it('in a tenant schema (no signup trigger) inserts the profile directly instead of joining', async () => {
+    const insert = vi.fn(async () => ({ error: null }))
+    const profiles: Record<string, { user_id: string; account_id: string }> = {
+      [ANCHOR]: { user_id: 'uid-anchor', account_id: SHARED },
+    }
+    const rpc = vi.fn()
+    const db = {
+      from: () => ({
+        select: () => ({
+          eq: (_c: string, email: string) => ({ maybeSingle: async () => ({ data: profiles[email] ?? null }) }),
+        }),
+        insert,
+      }),
+      auth: {
+        admin: {
+          createUser: vi.fn(async () => ({ data: { user: { id: 'uid-new' } }, error: null })),
+        },
+      },
+      rpc,
+    }
+    const result = await ensureAgent(
+      db as never,
+      { email: 'new@x.com', name: 'New', scope: 'assigned' },
+      { ...PARENTS_TENANT, embedUser: ANCHOR },
+    )
+    expect(result).toEqual({ userId: 'uid-new', accountId: SHARED })
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({ user_id: 'uid-new', email: 'new@x.com', account_id: SHARED, account_role: 'agent' }),
+    )
+    expect(rpc).not.toHaveBeenCalled()
+  })
 })
