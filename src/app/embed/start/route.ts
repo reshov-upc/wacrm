@@ -50,16 +50,6 @@ export async function GET(request: NextRequest) {
     return new NextResponse('Could not prepare agent', { status: 500 })
   }
 
-  const { data: link, error: linkError } = await admin.auth.admin.generateLink({
-    type: 'magiclink',
-    email: claims.email,
-  })
-  const tokenHash = link?.properties?.hashed_token
-  if (linkError || !tokenHash) {
-    console.error('[embed/start] generateLink failed:', linkError?.message)
-    return new NextResponse('Could not start session', { status: 500 })
-  }
-
   // With a phone, resolve the conversation here (service role, no extra
   // browser round trip) so the chat page can load it straight away.
   // Without one, open the inbox.
@@ -110,13 +100,40 @@ export async function GET(request: NextRequest) {
       },
     },
   )
-  const { error } = await supabase.auth.verifyOtp({
-    token_hash: tokenHash,
-    type: 'magiclink',
+  // Both tenants share one auth.users row per person, and Supabase keeps one
+  // magic-link token per user: a second generateLink replaces the first
+  // token. The admin app opens the Nanny and Parents frames at once for the
+  // same agent, so without this lock one of them fails verifyOtp.
+  const started = await oneAtATime(claims.email, async () => {
+    const { data: link, error: linkError } = await admin.auth.admin.generateLink({
+      type: 'magiclink',
+      email: claims.email,
+    })
+    const tokenHash = link?.properties?.hashed_token
+    if (linkError || !tokenHash) {
+      console.error('[embed/start] generateLink failed:', linkError?.message)
+      return false
+    }
+    const { error } = await supabase.auth.verifyOtp({
+      token_hash: tokenHash,
+      type: 'magiclink',
+    })
+    if (error) console.error('[embed/start] verifyOtp failed:', error.message)
+    return !error
   })
-  if (error) {
-    console.error('[embed/start] verifyOtp failed:', error.message)
-    return new NextResponse('Could not start session', { status: 500 })
-  }
+  if (!started) return new NextResponse('Could not start session', { status: 500 })
   return response
+}
+
+// Runs sign-ins for the same email one after another (this process only; both
+// tenants are served by one process).
+const signInQueue = new Map<string, Promise<unknown>>()
+function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const run = (signInQueue.get(key) ?? Promise.resolve()).catch(() => {}).then(fn)
+  const tail = run.catch(() => {})
+  signInQueue.set(key, tail)
+  void tail.then(() => {
+    if (signInQueue.get(key) === tail) signInQueue.delete(key)
+  })
+  return run
 }
