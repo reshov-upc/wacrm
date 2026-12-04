@@ -425,6 +425,7 @@
       "interactiveMessage": "Mensagem interativa",
       "quickReplies": "Respostas rápidas",
       "quickRepliesEmpty": "Nenhuma resposta rápida ainda. Adicione algumas em Configurações → Respostas rápidas.",
+      "ticketTemplates": "Ticket messages",
       "saveAsQuickReply": "Salvar como resposta rápida",
       "send": "Enviar",
       "quickReplyNamePrompt": "Dê um nome a esta resposta rápida:",

@@ -4,6 +4,7 @@ import { useEffect, useRef, useCallback, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Message, Conversation } from "@/types";
 import type { RealtimeChannel } from "@supabase/supabase-js";
+import { getBrowserSchema } from "@/lib/tenant/browser";
 
 interface RealtimeEvent<T> {
   eventType: "INSERT" | "UPDATE" | "DELETE";
@@ -44,11 +45,17 @@ export function useRealtime({
 
     const supabase = createClient();
 
+    // Unique topic per subscription attempt. React strict mode (dev) mounts,
+    // cleans up and re-mounts; when both attempts share a topic, the first
+    // one's leave can cancel the second's join, so the channel reports
+    // SUBSCRIBED yet never receives an event.
+    const topic = `${channelName}:${Math.random().toString(36).slice(2, 10)}`;
+
     const channel = supabase
-      .channel(channelName)
+      .channel(topic)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "messages" },
+        { event: "*", schema: getBrowserSchema(), table: "messages" },
         (payload) => {
           onMessageRef.current?.({
             eventType: payload.eventType as RealtimeEvent<Message>["eventType"],
@@ -59,7 +66,7 @@ export function useRealtime({
       )
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "conversations" },
+        { event: "*", schema: getBrowserSchema(), table: "conversations" },
         (payload) => {
           onConversationRef.current?.({
             eventType: payload.eventType as RealtimeEvent<Conversation>["eventType"],

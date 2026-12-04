@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
@@ -16,7 +17,7 @@ const t = getT('Api')
  * lexical-only, and this backfills their vectors so semantic search
  * turns on. Also recovers documents whose indexing failed earlier.
  */
-export async function POST() {
+async function POSTHandler() {
   try {
     const { supabase, accountId, userId } = await requireRole('admin')
     const limit = checkRateLimit(`ai-kb-reindex:${userId}`, RATE_LIMITS.adminAction)
@@ -86,3 +87,5 @@ export async function POST() {
 function describeError(err: unknown): string {
   return err instanceof AiError ? err.message : String(err)
 }
+
+export const POST = withTenant(POSTHandler)

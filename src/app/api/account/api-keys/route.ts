@@ -17,6 +17,7 @@
 // as invite links. If the admin loses it, they revoke and re-issue.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server';
 
 import {
@@ -45,7 +46,7 @@ const MAX_EXPIRY_DAYS = 365;
 const SAFE_COLUMNS =
   'id, name, key_prefix, scopes, last_used_at, expires_at, revoked_at, created_at';
 
-export async function GET() {
+async function GETHandler() {
   try {
     // Any member can view the roster (RLS allows it); we just need a
     // resolved account context.
@@ -71,7 +72,7 @@ export async function GET() {
   }
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     const ctx = await requireRole('admin');
 
@@ -160,3 +161,6 @@ export async function POST(request: Request) {
     return toErrorResponse(err);
   }
 }
+
+export const GET = withTenant(GETHandler)
+export const POST = withTenant(POSTHandler)

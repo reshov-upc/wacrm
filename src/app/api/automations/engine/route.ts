@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { runAutomationsForTrigger } from '@/lib/automations/engine'
@@ -9,7 +10,7 @@ import type { AutomationTriggerType } from '@/types'
  * to fire automations. Auth is required — we resolve the caller's
  * account_id and dispatch over the account's automations.
  */
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   // Firing automations sends outbound WhatsApp — a write action. Require
   // at least `agent`; a viewer must not be able to trigger sends.
   let accountId: string
@@ -39,3 +40,5 @@ export async function POST(request: Request) {
 
   return NextResponse.json({ ok: true })
 }
+
+export const POST = withTenant(POSTHandler)

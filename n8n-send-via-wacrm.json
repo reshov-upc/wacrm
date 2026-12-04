@@ -1,0 +1,37 @@
+{
+  "name": "Send WhatsApp via wacrm (test)",
+  "nodes": [
+    {
+      "parameters": {},
+      "name": "Execute (manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:3003/api/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer wacrm_live_REPLACE_ME" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"to\": \"+919087134018\",\n  \"type\": \"template\",\n  \"template\": {\n    \"name\": \"nanny_referral_v1\",\n    \"language\": \"en\",\n    \"params\": {\n      \"headerMediaUrl\": \"https://hdkfavhivfgqezhqegwm.supabase.co/storage/v1/object/public/chat-media/account-87ce9905-5736-431d-a72c-17f0388e9684/1796294619906-maasi.png\"\n    }\n  }\n}",
+        "options": {}
+      },
+      "name": "Send via wacrm",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [260, 0]
+    }
+  ],
+  "connections": {
+    "Execute (manual)": {
+      "main": [[{ "node": "Send via wacrm", "type": "main", "index": 0 }]]
+    }
+  }
+}

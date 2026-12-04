@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
@@ -50,7 +51,7 @@ async function requireOwnership(
   return { ok: true, userId: user.id, supabase }
 }
 
-export async function GET(
+async function GETHandler(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -89,7 +90,7 @@ interface PutBody {
   }>
 }
 
-export async function PUT(
+async function PUTHandler(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -234,7 +235,7 @@ async function validateIfActive(
   return issues.some((i) => i.severity === 'error') ? issues : null
 }
 
-export async function DELETE(
+async function DELETEHandler(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -263,3 +264,6 @@ export async function DELETE(
   return NextResponse.json({ ok: true })
 }
 
+export const GET = withTenant(GETHandler)
+export const PUT = withTenant(PUTHandler)
+export const DELETE = withTenant(DELETEHandler)

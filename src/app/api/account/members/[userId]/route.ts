@@ -14,6 +14,7 @@
 // and maps Postgres SQLSTATEs back to HTTP statuses.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from "next/server";
 import type { PostgrestError } from "@supabase/supabase-js";
 
@@ -45,7 +46,7 @@ function rpcErrorToResponse(err: PostgrestError): NextResponse {
   );
 }
 
-export async function PATCH(
+async function PATCHHandler(
   request: Request,
   { params }: { params: Promise<{ userId: string }> },
 ) {
@@ -97,7 +98,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function DELETEHandler(
   _request: Request,
   { params }: { params: Promise<{ userId: string }> },
 ) {
@@ -123,3 +124,6 @@ export async function DELETE(
     return toErrorResponse(err);
   }
 }
+
+export const PATCH = withTenant(PATCHHandler)
+export const DELETE = withTenant(DELETEHandler)

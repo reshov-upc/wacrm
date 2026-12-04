@@ -13,11 +13,12 @@
 // depends on is sound.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { requireApiKey } from '@/lib/auth/api-context';
 import { getAccountName } from '@/lib/api-keys/store';
 import { ok, toApiErrorResponse } from '@/lib/api/v1/respond';
 
-export async function GET(request: Request) {
+async function GETHandler(request: Request) {
   try {
     const ctx = await requireApiKey(request);
     const name = await getAccountName(ctx.accountId);
@@ -29,3 +30,5 @@ export async function GET(request: Request) {
     return toApiErrorResponse(err);
   }
 }
+
+export const GET = withTenant(GETHandler)

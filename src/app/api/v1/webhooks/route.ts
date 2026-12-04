@@ -7,6 +7,7 @@
 // an encrypted copy and can never show it again.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { requireApiKey } from '@/lib/auth/api-context';
 import { ok, okList, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
 import { encrypt } from '@/lib/whatsapp/encryption';
@@ -18,7 +19,7 @@ import {
   checkWebhookUrl,
 } from '@/lib/webhooks/endpoints';
 
-export async function GET(request: Request) {
+async function GETHandler(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'webhooks:manage');
 
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'webhooks:manage');
 
@@ -101,3 +102,6 @@ export async function POST(request: Request) {
     return toApiErrorResponse(err);
   }
 }
+
+export const GET = withTenant(GETHandler)
+export const POST = withTenant(POSTHandler)

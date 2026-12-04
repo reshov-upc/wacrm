@@ -11,6 +11,7 @@
 //   without buying anything.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from "next/server";
 
 import {
@@ -27,7 +28,7 @@ import { getT } from "@/lib/i18n/translate";
 
 const t = getT("Api");
 
-export async function GET() {
+async function GETHandler() {
   try {
     const ctx = await getCurrentAccount();
     return NextResponse.json({
@@ -41,7 +42,7 @@ export async function GET() {
 
 const MAX_NAME_LEN = 80;
 
-export async function PATCH(request: Request) {
+async function PATCHHandler(request: Request) {
   try {
     const ctx = await requireRole("admin");
 
@@ -104,3 +105,6 @@ export async function PATCH(request: Request) {
     return toErrorResponse(err);
   }
 }
+
+export const GET = withTenant(GETHandler)
+export const PATCH = withTenant(PATCHHandler)

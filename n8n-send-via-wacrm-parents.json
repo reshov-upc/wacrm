@@ -1,0 +1,38 @@
+{
+  "name": "Send WhatsApp via wacrm - PARENTS number (test)",
+  "nodes": [
+    {
+      "parameters": {},
+      "name": "Execute (manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:3003/api/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Host", "value": "parents.localhost:3003" },
+            { "name": "Authorization", "value": "Bearer PARENTS_WACRM_API_KEY" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"to\": \"+919087134018\",\n  \"type\": \"template\",\n  \"template\": {\n    \"name\": \"hello_world\",\n    \"language\": \"en_US\"\n  }\n}",
+        "options": {}
+      },
+      "name": "Send via wacrm (Parents)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [260, 0]
+    }
+  ],
+  "connections": {
+    "Execute (manual)": {
+      "main": [[{ "node": "Send via wacrm (Parents)", "type": "main", "index": 0 }]]
+    }
+  }
+}

@@ -235,7 +235,7 @@ describe('DELETE /api/whatsapp/config', () => {
     callerRole = role
     storedConfig = STORED_CONFIG
 
-    const res = await DELETE()
+    const res = await DELETE(new Request('http://localhost/'))
 
     expect(res.status).toBe(403)
     expect(configDeletes).toBe(0)
@@ -244,7 +244,7 @@ describe('DELETE /api/whatsapp/config', () => {
   it('lets an admin reset the configuration', async () => {
     storedConfig = STORED_CONFIG
 
-    const res = await DELETE()
+    const res = await DELETE(new Request('http://localhost/'))
 
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ success: true })
@@ -257,7 +257,7 @@ describe('GET /api/whatsapp/config', () => {
     callerRole = 'viewer'
     storedConfig = STORED_CONFIG
 
-    const res = await GET()
+    const res = await GET(new Request('http://localhost/'))
     const body = await res.json()
 
     expect(res.status).toBe(200)

@@ -6,6 +6,7 @@
 // tags via the shared CONVERSATION_SELECT.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { requireApiKey } from '@/lib/auth/api-context';
 import { okList, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
 import {
@@ -21,7 +22,7 @@ import {
 import { serializeConversation } from '@/lib/api/v1/conversations';
 import type { Conversation } from '@/types';
 
-export async function GET(request: Request) {
+async function GETHandler(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'conversations:read');
     const { limit, cursor } = parseListParams(request);
@@ -68,3 +69,5 @@ export async function GET(request: Request) {
     return toApiErrorResponse(err);
   }
 }
+
+export const GET = withTenant(GETHandler)
