@@ -26,10 +26,12 @@ describe('verifyEmbedToken', () => {
   })
 
   it('accepts a valid token, lowercases the email and strips a leading +', () => {
-    const t = sign({ email: EMAIL, name: 'Zealot', scope: 'all', phone: '+919087134018', exp: NOW + 60 })
+    const t = sign({ email: EMAIL, name: 'Zealot', contactName: 'Tushar Kumar', scope: 'all', phone: '+919087134018', exp: NOW + 60 })
+    // the agent's name and the client's name stay separate
     expect(verifyEmbedToken(t, NOW)).toEqual({
       email: 'agent.one@example.com',
       name: 'Zealot',
+      contactName: 'Tushar Kumar',
       scope: 'all',
       phone: '919087134018',
       exp: NOW + 60,

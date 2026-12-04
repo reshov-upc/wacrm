@@ -19,7 +19,10 @@ export type InboxScope = 'all' | 'assigned'
 
 export interface EmbedClaims {
   email: string
+  /** The agent's own name (for their profile), not the client's. */
   name?: string
+  /** Name of the client being opened, used only when the contact does not exist yet. */
+  contactName?: string
   scope: InboxScope
   phone?: string
   /** Tenant id the gateway minted this for; must match the host's tenant. */
@@ -67,6 +70,7 @@ export function verifyEmbedToken(
     return {
       email: claims.email.toLowerCase(),
       name: typeof claims.name === 'string' ? claims.name.slice(0, 120) : undefined,
+      contactName: typeof claims.contactName === 'string' ? claims.contactName.slice(0, 120) : undefined,
       // Fail safe: only an explicit 'all' widens access.
       scope: claims.scope === 'all' ? 'all' : 'assigned',
       phone: claims.phone?.replace(/^\+/, ''),

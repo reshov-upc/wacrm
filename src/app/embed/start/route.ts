@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
   const target = new URL(claims.phone ? '/embed/chat' : '/embed/inbox', request.nextUrl.origin)
   if (claims.phone) {
     try {
-      const conversationId = await resolveEmbedConversationId(admin, accountId, claims.phone, claims.name)
+      const conversationId = await resolveEmbedConversationId(admin, accountId, claims.phone, claims.contactName)
       if (!conversationId) return new NextResponse('Could not load chat', { status: 500 })
       target.searchParams.set('c', conversationId)
     } catch (err) {
