@@ -18,7 +18,10 @@ export function useMyPhones(enabled: boolean, resyncToken: number): Set<string> 
     ;(async () => {
       const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
-      if (user?.app_metadata?.inbox_scope !== 'assigned') return
+      if (!user) return
+      // Scope lives on this schema's profile (migration 063); the JWT claim is only a hint.
+      const { data: profile } = await supabase.from('profiles').select('inbox_scope').eq('user_id', user.id).maybeSingle()
+      if (profile?.inbox_scope !== 'assigned') return
       const owned = new Set<string>()
       for (let from = 0; ; from += PAGE) {
         const { data, error } = await supabase

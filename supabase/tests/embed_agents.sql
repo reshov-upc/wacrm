@@ -32,6 +32,9 @@ INSERT INTO auth.users (id, email) VALUES
 
 SELECT account_id AS acct FROM profiles WHERE user_id = '00000000-0000-0000-0000-0000000000a0' \gset
 
+-- 063: the scope lives on the profile (per schema), not in the JWT
+UPDATE profiles SET inbox_scope = 'assigned' WHERE email IN ('a@x.com', 'b@x.com', 'outsider@x.com');
+
 -- embed_join_account moves fresh users into the shared account ...
 SELECT embed_join_account(id, :'acct') FROM auth.users WHERE email IN ('a@x.com', 'b@x.com', 'manager@x.com', 'legacy@x.com');
 SELECT pg_temp.check('joined users land in the shared account as agent',
@@ -151,7 +154,7 @@ SELECT count(*) AS n FROM conversations \gset b_conv_
 SELECT count(*) AS n FROM conversations WHERE id = :'conv_a' \gset b_a_
 -- manager and an agent without the claim are not limited
 SELECT set_config('request.jwt.claims',
-  '{"sub":"00000000-0000-0000-0000-0000000000a3","email":"manager@x.com","role":"authenticated","app_metadata":{"inbox_scope":"all"}}', true);
+  '{"sub":"00000000-0000-0000-0000-0000000000a3","email":"manager@x.com","role":"authenticated","app_metadata":{"inbox_scope":"assigned"}}', true);
 SELECT count(*) AS n FROM conversations \gset m_conv_
 SELECT set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-0000000000a5","email":"legacy@x.com","role":"authenticated","app_metadata":{}}', true);
@@ -166,7 +169,7 @@ RESET ROLE;
 SELECT pg_temp.check('after p3 -> B and p1 unowned: A sees p4 + p1 only (2)', :a2_conv_n = 2);
 SELECT pg_temp.check('B sees p2 + p3 + unowned p1 (3)', :b_conv_n = 3);
 SELECT pg_temp.check('B now sees p1 (unowned)', :b_a_n = 1);
-SELECT pg_temp.check('manager (scope all) sees everything (4)', :m_conv_n = 4);
+SELECT pg_temp.check('manager (profile scope all) sees everything (4), whatever the JWT claims', :m_conv_n = 4);
 SELECT pg_temp.check('user without the claim is unchanged: sees everything (4)', :l_conv_n = 4);
 SELECT pg_temp.check('user without the claim still reads pipelines', :l_pipes_n = 1);
 SELECT pg_temp.check('a scoped user of another account sees none of this account', :o_conv_n = 0);

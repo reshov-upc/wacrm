@@ -41,14 +41,13 @@ Everything below that says "today" was read from that code. Anything I could not
 Today the gateway has one flat list, `wacrmConfig.allowedUserIds`, and two roles that see everything (`ADMIN`, `OPS_MANAGER`). It has no idea about accounts. The new shape keeps the same idea (a config value, no new table) and adds the account and the scope per person.
 
 ```jsonc
-// wacrmConfig (SSM), gateway side
+// wacrmConfig (SSM), gateway side. Account ids must equal the tenant ids in wacrm's TENANTS.
 {
   "accounts": {
     "nanny":   { "baseUrl": "https://nanny.chat.<domain>",   "embedSharedSecret": "<secret A>" },
     "parents": { "baseUrl": "https://parents.chat.<domain>", "embedSharedSecret": "<secret B>" }
   },
-  "fullAccessRoles": ["ADMIN", "OPS_MANAGER"],        // both accounts, scope "all"
-  "users": {                                          // everyone else, by gateway userId
+  "allowedUsers": {                                   // everyone except admins (ops managers too), by gateway userId
     "42": { "nanny": "assigned", "parents": "assigned" },   // both, own chats only
     "57": { "parents": "assigned" },                         // parents only
     "63": { "nanny": "all" }                                // nanny only, every chat
@@ -58,10 +57,11 @@ Today the gateway has one flat list, `wacrmConfig.allowedUserIds`, and two roles
 
 Rules, enforced **in the gateway** (the admin app only hides things, it never decides):
 
-1. A full-access role gets every configured account with scope `all`.
-2. Anyone else gets exactly the accounts listed under their id, each with its own scope.
+1. `ADMIN` (hard-coded, not configurable) gets every account with scope `all`.
+2. Anyone else gets exactly the accounts listed under their id in `allowedUsers`, each with its own scope.
 3. Not listed, or listed with no accounts: no WhatsApp at all (sidebar item hidden, `embed-url` returns 403).
-4. Old flat config (`baseUrl`, `embedSharedSecret`, `allowedUserIds`) keeps working: it is read as a single `nanny` account. That means the existing deploy does not break when this ships.
+4. No support for the old flat config (`baseUrl`, `embedSharedSecret`, `allowedUserIds`). It never shipped (PR #68 is not merged), and the gateway guide bans compatibility code for data that does not exist yet.
+5. An unowned chat (no `phone_owner` row) is visible to everyone who has that account, `assigned` scope included. This is what the database rules already do.
 
 ### Worked example
 
@@ -70,7 +70,8 @@ Rules, enforced **in the gateway** (the admin app only hides things, it never de
 | Meera (id 42) | OPS_AGENT | nanny: assigned, parents: assigned | WhatsApp with a Nanny / Parents switcher | In Parents: her clients' chats plus chats nobody owns. In Nanny: her nannies' chats plus chats nobody owns. |
 | Dev (id 57) | OPS_AGENT | parents: assigned | WhatsApp, no switcher, Parents only | Only his clients plus unowned parents chats. Nanny never loads. |
 | Ritu (id 63) | NANNY_AGENT | nanny: all | WhatsApp, Nanny only | Every nanny chat. |
-| Admin | ADMIN | (role) | WhatsApp with switcher | Everything in both. |
+| Admin | ADMIN | (role) | WhatsApp with switcher | Everything in both. Only admins get this by role. |
+| Ops manager | OPS_MANAGER | listed like any agent | Whatever their entry says | Not automatic any more. Give them `all` in the accounts they need. |
 
 Concrete data for Meera's case:
 
@@ -121,7 +122,9 @@ A chat opened from a ticket (nanny card, client card) does the same, but the tok
 
 ### 3.4 Reply templates (wacrm to gateway, a server-to-server call)
 
-wacrm's embed asks the gateway for the filled-in standard messages for the chat that is open. Today the signature covers `exp.phone.agentEmail` and the gateway has a single secret. New rule: wacrm also sends `account` (its tenant id), the signature covers `exp.phone.agentEmail.account`, and the gateway verifies it with that account's secret. For the Nanny account the gateway returns no templates for now (the templates today are written for clients).
+wacrm's embed asks the gateway for the filled-in standard messages for the chat that is open. Today the signature covers `exp.phone.agentEmail` and the gateway has a single secret. New rule: wacrm also sends `account` (its tenant id), the signature covers `exp.phone.agentEmail.account`, and the gateway verifies it with that account's secret. These ticket messages are an extra for the Parents account only; the Nanny account gets none from the gateway.
+
+The main templates for each number are the **Meta templates**. wacrm already syncs them per WhatsApp number into each schema's `message_templates`, so Nanny and Parents each show their own list with no new code.
 
 ---
 
@@ -193,7 +196,8 @@ Link refresh (frames older than 30 minutes get a fresh link when they become act
 |---|---|
 | `ServiceNannySummaryCard` (the nanny's phone) | `nanny` |
 | `ServiceTicketHeaderCard` (the client's phone) | `parents` |
-| Other `Contact` usages | to confirm, see section 10 |
+| Users page (`UsersDashboard`, mixed people) | `CLIENT` role goes to `parents`, every other role to `nanny` (assumption, see section 10) |
+| Other `Contact` usages (no `chatName`) | unchanged, plain `wa.me` link |
 
 If the logged-in person does not have that account in `whatsappAccounts`, the button falls back to the plain `wa.me` link, as it does today for roles without access. The server still checks.
 
@@ -276,12 +280,23 @@ Note: wacrm v2 requires an `email` claim in the token, so the phone-only tokens 
 
 ---
 
-## 10. Open questions (need your answer)
+## 10. Decisions (answered 2026-12-04)
 
-1. **Who owns a nanny's chat? (assumption)** I could not find a "supply agent owns this nanny" field in the gateway. The plan uses the ticket: the ticket's agent owns both the client and the ticket's selected nanny. A nanny with no ticket stays unowned and every scoped agent in the Nanny account sees it. Is that right, or is there another source?
-2. **Do admins and ops managers get both accounts with scope `all`?** The plan says yes.
-3. **Default account on first open** when someone has both: the plan uses Nanny first, then the last used one.
-4. **Who are the people on the Users page?** `UsersDashboard` and `Contact` may be parents, nannies, or mixed. The plan needs to know which account their phone buttons belong to.
-5. **Unread badge on the switcher**, so a message in the hidden account is not missed. Needs wacrm to post the unread count to the parent window. Planned for the design pass, not the first version.
-6. **Allow list in SSM now, a database column later.** Same shortcut the current code already takes. Fine for now?
-7. **Nanny reply templates.** Should the Nanny account have its own standard messages? The plan returns none.
+1. **Nanny chats with no owner are visible to everyone with Nanny access.** Same as the current database rules. Ownership for a nanny comes from the ticket's selected nanny.
+2. **Only `ADMIN` gets both accounts with scope `all`.** Ops managers are listed per person like agents.
+3. **Default account** with both: last used, otherwise Nanny.
+4. **Users-page contacts are mixed.** First version: `CLIENT` role opens Parents, any other role opens Nanny. **(assumption)** Change it if nannies or staff should map differently.
+5. **Unread badge on the switcher:** not decided, left for the design pass.
+6. **Allow list lives in SSM config for now**, a database column later.
+7. **Templates differ per number and come from Meta by default.** Already how wacrm works (per-schema `message_templates`). The gateway ticket messages are a Parents-only extra.
+
+## 11. First build: what is in and what is deferred
+
+Built 2026-12-04 on the three branches. Checks that ran are in the commit descriptions; the end-to-end flow through a real wacrm login was not run.
+
+In: everything in sections 2 to 7, except the two items below.
+
+Deferred (named so nobody assumes they work):
+
+- **Live nanny owner sync.** The nanny owner is pushed by `resync-owners` (which now includes each open ticket's selected nanny) and when an agent is assigned to a ticket that already has a selected nanny. It is not pushed at the moment a nanny is selected, because that code path sits deep in the ticket repository. Run `resync-owners` after nanny selections until that is added.
+- **Hosted migration 063.** Written and tested locally, but not applied to the shared Supabase project until you say so.

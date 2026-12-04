@@ -10,12 +10,18 @@ const ANCHOR = 'anchor@example.com'
 
 // A tiny fake of the supabase calls ensureAgent makes. `profiles` maps email -> row.
 function fakeDb(profiles: Record<string, { user_id: string; account_id: string }>) {
-  const calls = { createUser: vi.fn(), updateUserById: vi.fn(), rpc: vi.fn() }
+  const calls = { createUser: vi.fn(), updateUserById: vi.fn(), rpc: vi.fn(), setScope: vi.fn() }
   let metadata: Record<string, unknown> = {}
   const db = {
     from: () => ({
       select: () => ({
         eq: (_col: string, email: string) => ({ maybeSingle: async () => ({ data: profiles[email] ?? null }) }),
+      }),
+      update: (values: { inbox_scope: string }) => ({
+        eq: async (_col: string, userId: string) => {
+          calls.setScope(userId, values.inbox_scope)
+          return { error: null }
+        },
       }),
     }),
     auth: {
@@ -55,6 +61,8 @@ describe('ensureAgent', () => {
       expect.objectContaining({ email: 'new@x.com', email_confirm: true, app_metadata: { source: 'upc-gateway', inbox_scope: 'assigned' } }),
     )
     expect(calls.rpc).toHaveBeenCalledWith('embed_join_account', { p_user_id: 'uid-new@x.com', p_account_id: SHARED })
+    // the database rules read the scope from the profile
+    expect(calls.setScope).toHaveBeenCalledWith('uid-new@x.com', 'assigned')
   })
 
   it('reuses a member of the shared account and only updates a changed scope', async () => {
@@ -65,6 +73,7 @@ describe('ensureAgent', () => {
     expect(calls.updateUserById).not.toHaveBeenCalled()
     await ensureAgent(db, { email: 'm@x.com', scope: 'all' }, PUBLIC_TENANT)
     expect(calls.updateUserById).toHaveBeenCalledWith('uid-m', { app_metadata: { inbox_scope: 'all', other: 1 } })
+    expect(calls.setScope).toHaveBeenLastCalledWith('uid-m', 'all')
   })
 
   it('refuses an email that belongs to another account', async () => {
@@ -82,6 +91,7 @@ describe('ensureAgent', () => {
 
   it('in a tenant schema (no signup trigger) inserts the profile directly instead of joining', async () => {
     const insert = vi.fn(async () => ({ error: null }))
+    const setScope = vi.fn()
     const profiles: Record<string, { user_id: string; account_id: string }> = {
       [ANCHOR]: { user_id: 'uid-anchor', account_id: SHARED },
     }
@@ -92,6 +102,12 @@ describe('ensureAgent', () => {
           eq: (_c: string, email: string) => ({ maybeSingle: async () => ({ data: profiles[email] ?? null }) }),
         }),
         insert,
+        update: (values: { inbox_scope: string }) => ({
+          eq: async (_c: string, userId: string) => {
+            setScope(userId, values.inbox_scope)
+            return { error: null }
+          },
+        }),
       }),
       auth: {
         admin: {
@@ -110,5 +126,15 @@ describe('ensureAgent', () => {
       expect.objectContaining({ user_id: 'uid-new', email: 'new@x.com', account_id: SHARED, account_role: 'agent' }),
     )
     expect(rpc).not.toHaveBeenCalled()
+    expect(setScope).toHaveBeenCalledWith('uid-new', 'assigned')
+  })
+
+  it('refuses to let a scoped agent in when the scope cannot be saved', async () => {
+    const { db } = fakeDb({ ...anchor(), 'm@x.com': { user_id: 'uid-m', account_id: SHARED } })
+    ;(db as never as { from: () => unknown }).from = () => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { user_id: 'uid-m', account_id: SHARED } }) }) }),
+      update: () => ({ eq: async () => ({ error: { message: 'boom' } }) }),
+    })
+    await expect(ensureAgent(db, { email: 'm@x.com', scope: 'assigned' }, PUBLIC_TENANT)).rejects.toMatchObject({ status: 500 })
   })
 })

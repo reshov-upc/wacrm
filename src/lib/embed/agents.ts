@@ -59,6 +59,16 @@ async function insertAgentProfile(
   }
 }
 
+// The database rules read the scope from this schema's profile (migration 063).
+// Throws rather than leave a scoped agent on the default 'all'.
+async function setScope(db: SupabaseClient, userId: string, scope: InboxScope) {
+  const { error } = await db.from('profiles').update({ inbox_scope: scope }).eq('user_id', userId)
+  if (error) {
+    console.error('[embed/agents] setting scope failed:', error.message)
+    throw new EmbedAgentError('Could not set agent scope', 500)
+  }
+}
+
 async function profileFor(db: SupabaseClient, email: string) {
   const { data } = await db.from('profiles').select('user_id, account_id').eq('email', email).maybeSingle()
   return data
@@ -99,6 +109,7 @@ export async function ensureAgent(
         app_metadata: { ...data.user?.app_metadata, inbox_scope: scope },
       })
     }
+    await setScope(db, userId, scope)
     return { userId, accountId }
   }
 
@@ -128,6 +139,7 @@ export async function ensureAgent(
         console.error('[embed/agents] join failed:', joinError.message)
         throw new EmbedAgentError('Could not add agent to the account', 409)
       }
+      await setScope(db, profile.user_id, scope)
       return { userId: profile.user_id, accountId }
     }
   }
@@ -137,6 +149,7 @@ export async function ensureAgent(
   }
 
   // Existing member (earlier tap, or invited from wacrm): keep the scope current.
+  await setScope(db, profile.user_id, scope)
   const { data } = await db.auth.admin.getUserById(profile.user_id)
   if (data.user?.app_metadata?.inbox_scope !== scope) {
     await db.auth.admin.updateUserById(profile.user_id, {
