@@ -4,6 +4,7 @@ import { Suspense, useState, useCallback, useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
+import { getBrowserSchema } from "@/lib/tenant/browser";
 import {
   CONVERSATION_SELECT,
   normalizeConversation,
@@ -84,8 +85,12 @@ function InboxPageInner() {
   const [tab, setTab] = useState<"mine" | "unassigned">("mine");
   // The business number shown under the embed's title (same endpoint the settings page uses).
   const [accountPhone, setAccountPhone] = useState<string | null>(null);
+  // "Nanny" / "Parents" from the tenant schema (nanny_wacrm, parents_wacrm); public is the old Nanny setup.
+  const [accountName, setAccountName] = useState("");
   useEffect(() => {
     if (!embed) return;
+    const schema = getBrowserSchema().replace(/_wacrm$/, "");
+    setAccountName(schema === "public" ? "Nanny" : schema.charAt(0).toUpperCase() + schema.slice(1));
     fetch("/api/whatsapp/health", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setAccountPhone(d?.displayPhoneNumber ?? null))
@@ -658,7 +663,7 @@ function InboxPageInner() {
               embed && (
                 <>
                   <div className="wa-list-top">
-                    Maasi Nanny WhatsApp
+                    {accountName ? `Maasi ${accountName} WhatsApp` : "Maasi WhatsApp"}
                     {accountPhone && <span className="wa-list-phone">{accountPhone}</span>}
                   </div>
                   {myPhones && (

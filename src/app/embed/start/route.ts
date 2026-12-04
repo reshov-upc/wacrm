@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { adminClientForSchema } from '@/lib/supabase/admin'
 import { tenantForRequest, TenantError } from '@/lib/tenant/context'
+import { hostFromHeaders } from '@/lib/tenant/config'
 import { verifyEmbedToken } from '@/lib/embed/token'
 import { resolveEmbedConversationId } from '@/lib/embed/resolve'
 import { ensureAgent, EmbedAgentError } from '@/lib/embed/agents'
@@ -73,11 +74,21 @@ export async function GET(request: NextRequest) {
       return new NextResponse(message, { status: err instanceof SendMessageError ? err.status : 500 })
     }
   }
-  const response = NextResponse.redirect(target)
+  // Relative Location: the browser stays on the host it loaded, which is the
+  // tenant's host. nextUrl.origin is the server's own host (localhost in dev,
+  // whatever a proxy forwards in prod), which can be another tenant's host.
+  const response = new NextResponse(null, {
+    status: 303,
+    headers: { Location: `${target.pathname}${target.search}`, 'Cache-Control': 'no-store' },
+  })
   // Cross-site framing needs SameSite=None, which browsers only accept with
-  // Secure (HTTPS). Plain-http localhost (dev, Safari) rejects Secure
-  // cookies, so fall back to Lax there; localhost frames are same-site anyway.
-  const isHttps = request.nextUrl.protocol === 'https:'
+  // Secure. Chrome treats http://localhost and http://*.localhost as secure,
+  // and dev needs it: nanny.localhost framed from localhost:5173 is
+  // cross-site, so a Lax cookie is never sent and the frame lands on /login.
+  // Other plain-http hosts (and Safari on localhost) fall back to Lax.
+  const hostname = (hostFromHeaders((name) => request.headers.get(name)) ?? '').replace(/:\d+$/, '')
+  const isHttps =
+    request.nextUrl.protocol === 'https:' || hostname === 'localhost' || hostname.endsWith('.localhost')
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
