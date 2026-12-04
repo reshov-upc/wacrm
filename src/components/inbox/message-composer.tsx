@@ -11,7 +11,6 @@ import {
 import {
   Send,
   LayoutTemplate,
-  Paperclip,
   Image as ImageIcon,
   Video,
   FileText,
@@ -56,6 +55,19 @@ import {
 import { validateInteractivePayload } from "@/lib/whatsapp/interactive";
 import type { InteractiveMessagePayload, QuickReply } from "@/types";
 import { QuickReplyPicker } from "./quick-reply-picker";
+
+// WhatsApp's phone app draws these with Google's Material Icons (Apache 2.0):
+// attach_file (an upright paperclip) and send.
+const AttachIcon = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+    <path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z" />
+  </svg>
+);
+const SendIcon = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+    <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
+  </svg>
+);
 
 /** Media content types an agent can send from the composer. */
 export type ComposerMediaKind = "image" | "video" | "document" | "audio";
@@ -670,6 +682,20 @@ export function MessageComposer({
               the full width; on sm+ it sits inline before the textarea. */}
           {/* `contents` = no layout box in the normal inbox; the embed styles it as the white pill. */}
           <div className="wa-pill contents">
+          {/* Templates sit left of the text box, where WhatsApp has its sticker button. */}
+          <div className="wa-tpl order-2 flex items-end sm:order-1">
+            <GatedButton
+              variant="ghost"
+              size="sm"
+              canAct={!readOnly}
+              gateReason={tGate("reasons.sendMessages")}
+              title={readOnly ? undefined : t("sendTemplate")}
+              className="h-9 w-9 shrink-0 p-0 text-muted-foreground hover:text-foreground"
+              onClick={onOpenTemplates}
+            >
+              <LayoutTemplate className="h-4 w-4" />
+            </GatedButton>
+          </div>
           <div className="wa-actions order-2 flex basis-full items-end gap-2 sm:order-1 sm:basis-auto">
           {/* Attach menu — photo / video / document / voice. */}
           <DropdownMenu>
@@ -687,7 +713,7 @@ export function MessageComposer({
               {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <Paperclip className="h-4 w-4" />
+                <AttachIcon className="h-5 w-5" />
               )}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="border-border bg-popover">
@@ -743,18 +769,6 @@ export function MessageComposer({
             size="sm"
             canAct={!readOnly}
             gateReason={tGate("reasons.sendMessages")}
-            title={readOnly ? undefined : t("sendTemplate")}
-            className="h-9 w-9 shrink-0 p-0 text-muted-foreground hover:text-foreground"
-            onClick={onOpenTemplates}
-          >
-            <LayoutTemplate className="h-4 w-4" />
-          </GatedButton>
-
-          <GatedButton
-            variant="ghost"
-            size="sm"
-            canAct={!readOnly}
-            gateReason={tGate("reasons.sendMessages")}
             disabled={drafting}
             title={readOnly ? undefined : t("draftWithAI")}
             className="wa-agent-only h-9 w-9 shrink-0 p-0 text-muted-foreground hover:text-primary"
@@ -778,10 +792,8 @@ export function MessageComposer({
                 ? t("readOnlyPlaceholder")
                 : sessionExpired
                   ? t("sessionExpiredPlaceholder")
-                  : enterSends
-                    ? t("typeMessagePlaceholder")
-                    : // No Shift+Enter on touch screens, so drop that hint there.
-                      t("typeMessagePlaceholder").replace(/\s*\(.*\)\s*$/, "")
+                  : // Just "Type a message": no "(Shift+Enter ...)" hint, no trailing dots.
+                    t("typeMessagePlaceholder").replace(/\s*\(.*\)\s*$/, "").replace(/(\.\.\.|…)$/, "")
             }
             disabled={sessionExpired || readOnly}
             rows={1}
@@ -805,7 +817,7 @@ export function MessageComposer({
             onClick={handleSend}
             className="wa-send order-1 h-9 w-9 shrink-0 bg-primary p-0 hover:bg-primary/90 disabled:opacity-40 sm:order-3"
           >
-            <Send className="h-4 w-4" />
+            <SendIcon className="h-5 w-5" />
           </GatedButton>
         </div>
       )}

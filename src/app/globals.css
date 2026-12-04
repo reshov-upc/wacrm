@@ -310,6 +310,9 @@ html[data-theme="rose"] {
 }
 /* Inside the pill: text first, buttons on the right. */
 .wa-embed .wa-pill > .wa-input { order: 1; }
+.wa-embed .wa-pill > .wa-tpl { order: 0; align-self: flex-end; padding: 0 0 2px 2px; }
+.wa-embed .wa-tpl button { color: #54656f; }
+.wa-embed .wa-tpl svg { width: 18px; height: 18px; }
 .wa-embed .wa-pill > .wa-actions { order: 2; flex-basis: auto; gap: 0; align-self: flex-end; padding-bottom: 2px; }
 .wa-embed .wa-input {
   flex: 1;
@@ -424,8 +427,6 @@ html[data-theme="rose"] {
 @media (min-width: 1024px) {
   .wa-embed .wa-scroll { padding: 16px 7%; }
   .wa-embed .wa-composer { padding: 10px 16px; }
-  .wa-embed .wa-pill { border-radius: 8px; box-shadow: none; }
-  .wa-embed .wa-send { background: transparent; color: #54656f; }
 }
 
 /* ---- /embed: current WhatsApp Web design (white, chips, rounded rows) --- */
@@ -458,13 +459,18 @@ html[data-theme="rose"] {
 .wa-embed .wa-header button:hover { background: rgb(17 27 33 / 0.06); }
 .wa-embed .wa-date { text-transform: none; font-weight: 500; color: #54656f; font-size: 0.8125rem; }
 
-/* message box: one white pill with the attach buttons and send inside it */
+/* message box. Phone: white pill (text + attach buttons) with the round green
+ * send button beside it, like WhatsApp on a phone. Desktop: one white bar with
+ * the round green send button inside it, like WhatsApp desktop. */
 .wa-embed .wa-composer { background: transparent; padding: 8px 12px 12px; }
-.wa-embed .wa-row { background: #fff; border-radius: 24px; padding: 4px 6px; align-items: flex-end; box-shadow: 0 1px 0.5px rgb(11 20 26 / 0.13); }
-.wa-embed .wa-pill { box-shadow: none; background: transparent; border-radius: 0; padding: 0; }
-.wa-embed .wa-send { background: transparent; color: #54656f; height: 40px; width: 40px; }
-.wa-embed .wa-send:not(:disabled) { color: #00a884; }
+.wa-embed .wa-send:hover:not(:disabled) { background: #008f72; }
+.wa-embed .wa-send svg { width: 22px; height: 22px; }
 .wa-embed .wa-actions button { color: #54656f; }
+@media (min-width: 1024px) {
+  .wa-embed .wa-row { background: #fff; border-radius: 24px; padding: 4px 6px; box-shadow: 0 1px 0.5px rgb(11 20 26 / 0.13); }
+  .wa-embed .wa-pill { box-shadow: none; background: transparent; border-radius: 0; padding: 0; }
+  .wa-embed .wa-send { height: 40px; width: 40px; }
+}
 
 /* attach popup (portaled to <body>, so keyed off <html data-wa>) */
 html[data-wa] .wa-attach { padding: 6px 12px; font-size: 0.9375rem; color: #111b21; border-radius: 8px; }
