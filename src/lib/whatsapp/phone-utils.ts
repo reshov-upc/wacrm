@@ -12,6 +12,13 @@ export function sanitizePhoneForMeta(phone: string): string {
  * Normalize phone number by removing all non-digit characters.
  * Used for comparing phone numbers in different formats.
  */
+/** Readable number: Indian "919087134018" becomes "+91 90871 34018"; others "+<digits>". */
+export function formatPhoneForDisplay(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
+  return digits ? `+${digits}` : phone;
+}
+
 export function normalizePhone(phone: string): string {
   if (!phone) return ''
   return phone.replace(/\D/g, '')

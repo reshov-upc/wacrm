@@ -152,6 +152,14 @@ function EmbedChat() {
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
+  // Tell the admin app which business number this chat is on, for its panel title.
+  useEffect(() => {
+    fetch("/api/whatsapp/health", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d?.displayPhoneNumber && window.parent?.postMessage({ type: "wacrm-embed:account", phone: d.displayPhoneNumber }, "*"))
+      .catch(() => {});
+  }, []);
+
   // WhatsApp-style keyboard handling: when the on-screen keyboard opens, the
   // viewport shrinks from the bottom and would leave the newest messages
   // hidden behind it. If the user was reading the bottom of the thread, keep
