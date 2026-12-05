@@ -1,6 +1,5 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import {
   useState,
   useRef,
@@ -156,7 +155,6 @@ export function MessageComposer({
 }: MessageComposerProps) {
   const t = useTranslations("Inbox.composer");
   const tGate = useTranslations("GatedButton");
-  const embed = usePathname().startsWith("/embed");
 
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -415,15 +413,6 @@ export function MessageComposer({
       insertText(qr.content_text ?? "");
     },
     [openInteractiveBuilder, insertText],
-  );
-
-  // A ticket message (embedded inbox): already filled in, editable before sending.
-  const handlePickTicketText = useCallback(
-    (body: string) => {
-      setQuickReplyOpen(false);
-      insertText(body);
-    },
-    [insertText],
   );
 
   // Upload a captured file to chat-media and stage it as a draft.
@@ -869,8 +858,6 @@ export function MessageComposer({
         open={quickReplyOpen}
         onOpenChange={setQuickReplyOpen}
         onPick={handlePickQuickReply}
-        conversationId={embed ? conversationId : undefined}
-        onPickText={handlePickTicketText}
       />
     </div>
   );
