@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState, useCallback, useEffect, useRef } from "react";
+import { Suspense, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
@@ -16,8 +16,9 @@ import { parseInboxFilter } from "@/lib/inbox/inbox-filters";
 import { MessageThread } from "@/components/inbox/message-thread";
 import { ContactSidebar } from "@/components/inbox/contact-sidebar";
 import { toast } from "sonner";
-import { useMyPhones } from "@/lib/embed/use-my-phones";
+import { useMyPhones, useOwnerMap } from "@/lib/embed/use-my-phones";
 import { normalizePhone } from "@/lib/whatsapp/phone-utils";
+import { EmbedLoading } from "@/components/embed/embed-loading";
 import { WifiOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -41,7 +42,7 @@ const CONTACT_PANEL_MEDIA_QUERY = "(min-width: 64rem)";
 // wrapper supplies it; the inner component holds all the inbox state.
 export default function InboxPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<EmbedLoading variant="inbox" label="Loading inbox…" />}>
       <InboxPageInner />
     </Suspense>
   );
@@ -96,10 +97,31 @@ function InboxPageInner() {
       .then((d) => setAccountPhone(d?.displayPhoneNumber ?? null))
       .catch(() => {});
   }, [embed]);
+  // Admins (not limited to their own chats) see who owns what: All / Assigned / Unassigned,
+  // and under Assigned a filter for one agent.
+  const ownerMap = useOwnerMap(embed, resyncToken);
+  const [adminTab, setAdminTab] = useState<"all" | "assigned" | "unassigned">("all");
+  const [agentFilter, setAgentFilter] = useState("");
+  const ownerOf = (c: Conversation) => ownerMap?.get(normalizePhone(c.contact?.phone ?? ""));
+  const agentCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    conversations.forEach((c) => {
+      const owner = ownerMap?.get(normalizePhone(c.contact?.phone ?? ""));
+      if (owner) counts.set(owner, (counts.get(owner) ?? 0) + 1);
+    });
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [conversations, ownerMap]);
   const isMine = (c: Conversation) => !!myPhones?.has(normalizePhone(c.contact?.phone ?? ""));
   const shownConversations = myPhones
     ? conversations.filter((c) => isMine(c) === (tab === "mine"))
-    : conversations;
+    : ownerMap
+      ? conversations.filter((c) => {
+          const owner = ownerOf(c);
+          if (adminTab === "assigned") return !!owner && (!agentFilter || owner === agentFilter);
+          if (adminTab === "unassigned") return !owner;
+          return true;
+        })
+      : conversations;
   const unreadChats = (mine: boolean) =>
     conversations.filter((c) => isMine(c) === mine && c.unread_count > 0).length;
 
@@ -693,6 +715,47 @@ function InboxPageInner() {
                         );
                       })}
                     </div>
+                  )}
+                  {ownerMap && (
+                    <>
+                      <div className="wa-tabs flex border-b border-border">
+                        {(["all", "assigned", "unassigned"] as const).map((key) => {
+                          const count = (key === "assigned" ? conversations.filter((c) => !!ownerOf(c)) : key === "unassigned" ? conversations.filter((c) => !ownerOf(c)) : conversations).length;
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setAdminTab(key)}
+                              data-active={adminTab === key}
+                              className={cn(
+                                "wa-tab flex-1 px-3 py-2 text-sm font-medium capitalize",
+                                adminTab === key ? "border-b-2 border-primary text-foreground" : "text-muted-foreground",
+                              )}
+                            >
+                              {key}
+                              <span className="ml-1.5 text-xs text-muted-foreground">{count}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {adminTab === "assigned" && (
+                        <div className="border-b border-border px-3 py-2">
+                          <select
+                            value={agentFilter}
+                            onChange={(e) => setAgentFilter(e.target.value)}
+                            aria-label="Filter by agent"
+                            className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+                          >
+                            <option value="">All agents</option>
+                            {agentCounts.map(([email, n]) => (
+                              <option key={email} value={email}>
+                                {email} ({n})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </>
                   )}
                 </>
               )

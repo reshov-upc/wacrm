@@ -423,8 +423,16 @@ export function ConversationList({
           parent's overflow-hidden with no scrollbar (issue #229). */}
       <ScrollArea className="min-h-0 flex-1">
         {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <div className="space-y-1 p-2" role="status" aria-label="Loading chats">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} style={{ animationDelay: `${i * 100}ms` }} className="flex animate-pulse items-center gap-3 rounded-lg p-2">
+                <div className="h-12 w-12 shrink-0 rounded-full bg-muted" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3 w-2/5 rounded bg-muted" />
+                  <div className="h-2.5 w-4/5 rounded bg-muted/70" />
+                </div>
+              </div>
+            ))}
           </div>
         ) : filtered.length === 0 ? (
           <div className="px-4 py-12 text-center">
