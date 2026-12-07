@@ -47,8 +47,8 @@ interface ConversationListProps {
    * adds "Assigned" and an agent picker, all in the same chip row.
    */
   ownerOf?: (conversation: Conversation) => string | undefined;
-  /** Agents offered by the picker, with how many chats each owns. */
-  agents?: { email: string; label: string; count: number }[];
+  /** Only chats owned by this agent (email); picked in the header's agent picker. */
+  agentFilter?: string;
 }
 
 type ListFilter = InboxFilter | "assigned";
@@ -70,7 +70,7 @@ export function ConversationList({
   header,
   whatsappTime = false,
   ownerOf,
-  agents = [],
+  agentFilter = "",
 }: ConversationListProps) {
   const t = useTranslations("Inbox.conversationList");
   
@@ -89,7 +89,13 @@ export function ConversationList({
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ListFilter>(initialFilter);
-  const [agent, setAgent] = useState("");
+  const agent = agentFilter;
+  // Picking an agent in the header shows their chats (adjusted while rendering, not in an effect).
+  const [seenAgent, setSeenAgent] = useState(agentFilter);
+  if (seenAgent !== agentFilter) {
+    setSeenAgent(agentFilter);
+    if (agentFilter) setFilter("assigned");
+  }
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -200,6 +206,7 @@ export function ConversationList({
       result = conversations.filter((c) => !ownerOf(c));
     } else {
       result = applyInboxFilter(conversations, filter as InboxFilter, now);
+      if (ownerOf && agent) result = result.filter((c) => ownerOf(c) === agent);
     }
 
     // Contact-based filters (tags via OR logic, exact company match).
@@ -292,25 +299,6 @@ export function ConversationList({
                     {opt.label}
                     {count !== null && <span className="ml-1 opacity-70">{count}</span>}
                   </button>
-                  {ownerOf && opt.value === "assigned" && (
-                    <select
-                      value={agent}
-                      onChange={(e) => {
-                        setAgent(e.target.value);
-                        if (e.target.value) setFilter("assigned");
-                      }}
-                      aria-label="Filter by agent"
-                      data-active={!!agent}
-                      className="wa-chip shrink-0 max-w-[9rem] cursor-pointer appearance-none truncate"
-                    >
-                      <option value="">All agents</option>
-                      {agents.map((a) => (
-                        <option key={a.email} value={a.email}>
-                          {a.label} · {a.count}
-                        </option>
-                      ))}
-                    </select>
-                  )}
                 </Fragment>
               );
             })

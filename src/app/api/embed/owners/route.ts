@@ -11,7 +11,7 @@ const MAX_ITEMS = 500
  * POST /api/embed/owners
  *
  * Called by the gateway whenever a ticket's demand agent changes, and by its
- * resync. Body: { exp, items: [{ phone, agentEmail }] }, agentEmail null
+ * resync. Body: { exp, items: [{ phone, agentEmail, agentName?, agentPhone? }] }, agentEmail null
  * removes the owner (the chat goes back to "Unassigned"). The raw body is
  * signed with EMBED_SHARED_SECRET (hex HMAC-SHA256 in `x-embed-signature`).
  *
@@ -50,9 +50,9 @@ export async function POST(request: NextRequest) {
   }
 
   // Last item per phone wins (one upsert cannot touch the same row twice).
-  const owners = new Map<string, string | null>()
+  const owners = new Map<string, { email: string | null; name: string | null; phone: string | null }>()
   let skipped = 0
-  for (const item of body.items as { phone?: unknown; agentEmail?: unknown }[]) {
+  for (const item of body.items as { phone?: unknown; agentEmail?: unknown; agentName?: unknown; agentPhone?: unknown }[]) {
     const phone = typeof item?.phone === 'string' ? normalizePhone(item.phone) : ''
     const email = typeof item?.agentEmail === 'string' ? item.agentEmail.toLowerCase() : null
     // agentEmail must be an email, or an explicit null to remove the owner.
@@ -61,16 +61,21 @@ export async function POST(request: NextRequest) {
       skipped++
       continue
     }
-    owners.set(phone, email)
+    // Optional display details for the admin's agent picker; anything odd is dropped, never an error.
+    const name = typeof item?.agentName === 'string' ? item.agentName.trim().slice(0, 120) || null : null
+    const agentPhone = typeof item?.agentPhone === 'string' ? item.agentPhone.replace(/\D/g, '').slice(0, 15) || null : null
+    owners.set(phone, { email, name, phone: agentPhone })
   }
 
-  const upserts = [...owners].filter(([, e]) => e).map(([phone, e]) => ({
+  const upserts = [...owners].filter(([, o]) => o.email).map(([phone, o]) => ({
     account_id: accountId,
     phone,
-    agent_email: e,
+    agent_email: o.email,
+    agent_name: o.name,
+    agent_phone: o.phone,
     updated_at: new Date().toISOString(),
   }))
-  const removals = [...owners].filter(([, e]) => !e).map(([phone]) => phone)
+  const removals = [...owners].filter(([, o]) => !o.email).map(([phone]) => phone)
 
   if (upserts.length) {
     const { error } = await admin.from('phone_owner').upsert(upserts, { onConflict: 'account_id,phone' })

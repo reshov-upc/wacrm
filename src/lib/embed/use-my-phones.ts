@@ -52,7 +52,7 @@ export interface OwnerInfo {
   /** phone -> agent email */
   owners: Map<string, string>
   /** every agent with a profile in this account (scoped agents), whether or not they own a chat yet */
-  agents: { email: string; name: string }[]
+  agents: { email: string; name: string; phone: string | null }[]
 }
 
 export function useOwnerMap(enabled: boolean, resyncToken: number): OwnerInfo | null {
@@ -68,14 +68,19 @@ export function useOwnerMap(enabled: boolean, resyncToken: number): OwnerInfo | 
       const { data: profile } = await supabase.from('profiles').select('inbox_scope').eq('user_id', user.id).maybeSingle()
       if (!profile || profile.inbox_scope === 'assigned') return
       const map = new Map<string, string>()
+      const details = new Map<string, { name: string | null; phone: string | null }>()
       for (let from = 0; ; from += PAGE) {
         const { data, error } = await supabase
           .from('phone_owner')
-          .select('phone, agent_email')
+          .select('phone, agent_email, agent_name, agent_phone')
           .order('phone')
           .range(from, from + PAGE - 1)
         if (error || !data) return
-        data.forEach((row) => map.set(row.phone, row.agent_email))
+        data.forEach((row) => {
+          map.set(row.phone, row.agent_email)
+          const known = details.get(row.agent_email)
+          details.set(row.agent_email, { name: known?.name || row.agent_name || null, phone: known?.phone || row.agent_phone || null })
+        })
         if (data.length < PAGE) break
       }
       const { data: agentRows } = await supabase
@@ -83,7 +88,17 @@ export function useOwnerMap(enabled: boolean, resyncToken: number): OwnerInfo | 
         .select('email, full_name')
         .eq('inbox_scope', 'assigned')
         .order('full_name')
-      const agents = (agentRows ?? []).map((r) => ({ email: String(r.email).toLowerCase(), name: r.full_name || r.email }))
+      // Everyone with a profile, plus owners who never signed in (they only exist in phone_owner).
+      const byEmail = new Map<string, { email: string; name: string; phone: string | null }>()
+      for (const r of agentRows ?? []) {
+        const email = String(r.email).toLowerCase()
+        const d = details.get(email)
+        byEmail.set(email, { email, name: r.full_name || d?.name || email, phone: d?.phone ?? null })
+      }
+      for (const [email, d] of details) {
+        if (!byEmail.has(email)) byEmail.set(email, { email, name: d.name || email, phone: d.phone })
+      }
+      const agents = [...byEmail.values()].sort((a, b) => a.name.localeCompare(b.name))
       if (!cancelled) setOwners({ owners: map, agents })
     })()
     return () => {
