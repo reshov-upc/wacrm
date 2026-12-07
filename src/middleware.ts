@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { isEmbedApiPath, isEmbedOnlyUser } from '@/lib/embed/confine'
 
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
@@ -42,17 +43,23 @@ export async function middleware(request: NextRequest) {
     return response
   }
 
-  // Embedded-inbox agents (scope set server-side in app_metadata) may only
-  // use /embed, /auth and the API; anything else goes back to their inbox.
+  // Agents created by the gateway (app_metadata.source, set server-side and never
+  // changed) belong to the embedded inbox only, whatever their chat scope: an agent
+  // who may see every chat still must not reach the CRM dashboard. A person-wide
+  // scope claim in the token is unreliable (one login serves both tenants and the
+  // last sign-in wins), so the marker decides; 'assigned' stays as a second signal.
   const path = request.nextUrl.pathname
-  if (
-    user?.app_metadata?.inbox_scope === 'assigned' &&
-    !['/embed/', '/auth/', '/api/'].some((p) => path.startsWith(p))
-  ) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/embed/inbox'
-    url.search = ''
-    return withRefreshedCookies(NextResponse.redirect(url))
+  if (isEmbedOnlyUser(user)) {
+    if (path.startsWith('/api/')) {
+      if (!isEmbedApiPath(path)) {
+        return withRefreshedCookies(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+      }
+    } else if (!['/embed/', '/auth/'].some((p) => path.startsWith(p))) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/embed/inbox'
+      url.search = ''
+      return withRefreshedCookies(NextResponse.redirect(url))
+    }
   }
 
   // Auth pages - redirect to dashboard if already logged in.

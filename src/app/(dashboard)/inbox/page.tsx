@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState, useCallback, useEffect, useRef } from "react";
+import { Suspense, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
@@ -16,9 +16,10 @@ import { parseInboxFilter } from "@/lib/inbox/inbox-filters";
 import { MessageThread } from "@/components/inbox/message-thread";
 import { ContactSidebar } from "@/components/inbox/contact-sidebar";
 import { toast } from "sonner";
-import { useMyPhones } from "@/lib/embed/use-my-phones";
+import { useMyPhones, useOwnerMap } from "@/lib/embed/use-my-phones";
 import { normalizePhone } from "@/lib/whatsapp/phone-utils";
-import { WifiOff } from "lucide-react";
+import { EmbedLoading } from "@/components/embed/embed-loading";
+import { ChevronDown, Users, WifiOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   applyMessageUpdate,
@@ -39,9 +40,14 @@ const CONTACT_PANEL_MEDIA_QUERY = "(min-width: 64rem)";
 // `useSearchParams` (the `?c=<id>` deep link below) requires a Suspense
 // boundary or the production build bails to CSR and errors out. Thin
 // wrapper supplies it; the inner component holds all the inbox state.
+/** 919876543210 -> +91 98765 43210 */
+function formatAgentPhone(digits: string) {
+  return digits.length === 12 && digits.startsWith("91") ? `+91 ${digits.slice(2, 7)} ${digits.slice(7)}` : `+${digits}`;
+}
+
 export default function InboxPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<EmbedLoading variant="inbox" label="Loading inbox…" />}>
       <InboxPageInner />
     </Suspense>
   );
@@ -96,6 +102,25 @@ function InboxPageInner() {
       .then((d) => setAccountPhone(d?.displayPhoneNumber ?? null))
       .catch(() => {});
   }, [embed]);
+  // Admins (not limited to their own chats) see who owns what: All / Assigned / Unassigned,
+  // and under Assigned a filter for one agent.
+  const ownerInfo = useOwnerMap(embed, resyncToken);
+  const ownerMap = ownerInfo?.owners ?? null;
+  const [agentFilter, setAgentFilter] = useState("");
+  const ownerOf = useCallback((c: Conversation) => ownerMap?.get(normalizePhone(c.contact?.phone ?? "")), [ownerMap]);
+  // Every agent (even one with no chats yet), plus owners who have no profile yet, with their chat count.
+  const agentCounts = useMemo(() => {
+    const counts = new Map<string, { name: string; phone: string | null; n: number }>();
+    ownerInfo?.agents.forEach((a) => counts.set(a.email, { name: a.name, phone: a.phone, n: 0 }));
+    conversations.forEach((c) => {
+      const owner = ownerMap?.get(normalizePhone(c.contact?.phone ?? ""));
+      if (!owner) return;
+      const entry = counts.get(owner) ?? { name: owner, phone: null, n: 0 };
+      entry.n += 1;
+      counts.set(owner, entry);
+    });
+    return [...counts.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name));
+  }, [conversations, ownerInfo, ownerMap]);
   const isMine = (c: Conversation) => !!myPhones?.has(normalizePhone(c.contact?.phone ?? ""));
   const shownConversations = myPhones
     ? conversations.filter((c) => isMine(c) === (tab === "mine"))
@@ -659,12 +684,48 @@ function InboxPageInner() {
             resyncToken={resyncToken}
             initialFilter={parseInboxFilter(searchParams.get("filter"))}
             whatsappTime={embed}
+            ownerOf={ownerMap ? ownerOf : undefined}
+            agentFilter={agentFilter}
             header={
               embed && (
                 <>
-                  <div className="wa-list-top">
-                    {accountName ? `Maasi ${accountName} WhatsApp` : "Maasi WhatsApp"}
-                    {accountPhone && <span className="wa-list-phone">{accountPhone}</span>}
+                  <div className="relative bg-white">
+                    <div className="wa-list-top whitespace-nowrap">
+                      {accountName ? `Maasi ${accountName} WhatsApp` : "Maasi WhatsApp"}
+                      {accountPhone && <span className="wa-list-phone">{accountPhone}</span>}
+                    </div>
+                    {ownerMap && (
+                      // The pill shows only the chosen agent's name; the native picker (full "Name · phone · count"
+                      // list) sits invisibly on top of it.
+                      <div className="absolute bottom-1 right-3 max-w-[58%]">
+                        <div
+                          className={cn(
+                            "relative flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium",
+                            agentFilter ? "border-primary bg-primary/10 text-primary" : "border-border bg-background text-foreground",
+                          )}
+                        >
+                          <Users className="size-3.5 shrink-0" />
+                          <span className="min-w-0 truncate">
+                            {agentFilter ? (agentCounts.find(([email]) => email === agentFilter)?.[1].name ?? agentFilter) : "All agents"}
+                          </span>
+                          <ChevronDown className="size-3.5 shrink-0 opacity-60" />
+                          <select
+                            value={agentFilter}
+                            onChange={(e) => setAgentFilter(e.target.value)}
+                            aria-label="Filter by agent"
+                            className="absolute inset-0 size-full cursor-pointer opacity-0"
+                          >
+                            <option value="">All agents</option>
+                            {agentCounts.map(([email, { name, phone, n }]) => (
+                              <option key={email} value={email}>
+                                {name}
+                                {phone ? ` · ${formatAgentPhone(phone)}` : ""} · {n}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    )}
                   </div>
                   {myPhones && (
                     <div className="wa-tabs flex border-b border-border">

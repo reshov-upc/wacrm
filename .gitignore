@@ -45,3 +45,6 @@ next-env.d.ts
 
 # supabase
 supabase/.temp/
+
+# production deploy settings (see deploy/production.env.example)
+deploy/production.env

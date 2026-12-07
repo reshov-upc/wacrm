@@ -6,6 +6,7 @@ import { AuthProvider } from "@/hooks/use-auth";
 import { createClient } from "@/lib/supabase/client";
 import { CONVERSATION_SELECT, normalizeConversation } from "@/lib/inbox/conversations";
 import { useRealtime } from "@/hooks/use-realtime";
+import { EmbedLoading } from "@/components/embed/embed-loading";
 import { MessageThread } from "@/components/inbox/message-thread";
 import {
   applyMessageUpdate,
@@ -26,7 +27,7 @@ const POLL_PAGE_SIZE = 30;
  */
 export default function EmbedChatPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<EmbedLoading />}>
       <AuthProvider>
         <EmbedChat />
       </AuthProvider>
@@ -152,6 +153,14 @@ function EmbedChat() {
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
+  // Tell the admin app which business number this chat is on, for its panel title.
+  useEffect(() => {
+    fetch("/api/whatsapp/health", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d?.displayPhoneNumber && window.parent?.postMessage({ type: "wacrm-embed:account", phone: d.displayPhoneNumber }, "*"))
+      .catch(() => {});
+  }, []);
+
   // WhatsApp-style keyboard handling: when the on-screen keyboard opens, the
   // viewport shrinks from the bottom and would leave the newest messages
   // hidden behind it. If the user was reading the bottom of the thread, keep
@@ -238,11 +247,7 @@ function EmbedChat() {
     return <div className="flex h-dvh items-center justify-center p-6 text-sm text-muted-foreground">{error ?? "Missing conversation"}</div>;
   }
   if (!conversation) {
-    return (
-      <div className="flex h-dvh items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-      </div>
-    );
+    return <EmbedLoading />;
   }
 
   return (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   CONVERSATION_SELECT,
@@ -41,7 +41,17 @@ interface ConversationListProps {
   header?: React.ReactNode;
   /** WhatsApp-style timestamps ("10:42", "Yesterday", "Tuesday", "24/11/2026"). */
   whatsappTime?: boolean;
+  /**
+   * Admin view of the embedded inbox: who owns a chat (the agent's email, or
+   * undefined when nobody does). Turns "Unassigned" into an owner-based filter,
+   * adds "Assigned" and an agent picker, all in the same chip row.
+   */
+  ownerOf?: (conversation: Conversation) => string | undefined;
+  /** Only chats owned by this agent (email); picked in the header's agent picker. */
+  agentFilter?: string;
 }
+
+type ListFilter = InboxFilter | "assigned";
 
 const STATUS_COLORS: Record<ConversationStatus, string> = {
   open: "bg-primary",
@@ -59,22 +69,33 @@ export function ConversationList({
   initialFilter = "all",
   header,
   whatsappTime = false,
+  ownerOf,
+  agentFilter = "",
 }: ConversationListProps) {
   const t = useTranslations("Inbox.conversationList");
   
-  const FILTER_OPTIONS: { label: string; value: InboxFilter }[] = useMemo(() => [
+  const ownerMode = !!ownerOf;
+  const FILTER_OPTIONS: { label: string; value: ListFilter }[] = useMemo(() => [
     { label: t("filterAll"), value: "all" },
     { label: t("filterUnread"), value: "unread" },
     { label: t("filterWaiting"), value: "waiting" },
+    ...(ownerMode ? [{ label: "Assigned", value: "assigned" as const }] : []),
     { label: t("filterUnassigned"), value: "unassigned" },
     { label: t("filterExpiring"), value: "expiring" },
     { label: t("filterOpen"), value: "open" },
     { label: t("filterPending"), value: "pending" },
     { label: t("filterClosed"), value: "closed" },
-  ], [t]);
+  ], [t, ownerMode]);
 
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<InboxFilter>(initialFilter);
+  const [filter, setFilter] = useState<ListFilter>(initialFilter);
+  const agent = agentFilter;
+  // Picking an agent in the header shows their chats (adjusted while rendering, not in an effect).
+  const [seenAgent, setSeenAgent] = useState(agentFilter);
+  if (seenAgent !== agentFilter) {
+    setSeenAgent(agentFilter);
+    if (agentFilter) setFilter("assigned");
+  }
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -175,7 +196,18 @@ export function ConversationList({
   }, [tags]);
 
   const filtered = useMemo(() => {
-    let result = applyInboxFilter(conversations, filter, now);
+    let result: Conversation[];
+    if (ownerOf && filter === "assigned") {
+      result = conversations.filter((c) => {
+        const owner = ownerOf(c);
+        return !!owner && (!agent || owner === agent);
+      });
+    } else if (ownerOf && filter === "unassigned") {
+      result = conversations.filter((c) => !ownerOf(c));
+    } else {
+      result = applyInboxFilter(conversations, filter as InboxFilter, now);
+      if (ownerOf && agent) result = result.filter((c) => ownerOf(c) === agent);
+    }
 
     // Contact-based filters (tags via OR logic, exact company match).
     if (selectedTagIds.length > 0 || selectedCompany !== null) {
@@ -198,7 +230,7 @@ export function ConversationList({
     }
 
     return result;
-  }, [conversations, filter, now, search, selectedTagIds, selectedCompany]);
+  }, [conversations, filter, agent, ownerOf, now, search, selectedTagIds, selectedCompany]);
 
   const toggleTag = useCallback((id: string) => {
     setSelectedTagIds((prev) =>
@@ -247,19 +279,29 @@ export function ConversationList({
           />
         </div>
 
-        <div className="wa-filters flex flex-wrap items-center gap-1">
+        <div className={cn("wa-filters flex items-center gap-1", ownerMode ? "flex-nowrap overflow-x-auto" : "flex-wrap")}>
           {whatsappTime ? (
-            FILTER_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                data-active={filter === opt.value}
-                onClick={() => setFilter(opt.value)}
-                className="wa-chip"
-              >
-                {opt.label}
-              </button>
-            ))
+            FILTER_OPTIONS.map((opt) => {
+              const count =
+                ownerOf && opt.value === "assigned"
+                  ? conversations.filter((c) => !!ownerOf(c)).length
+                  : ownerOf && opt.value === "unassigned"
+                    ? conversations.filter((c) => !ownerOf(c)).length
+                    : null;
+              return (
+                <Fragment key={opt.value}>
+                  <button
+                    type="button"
+                    data-active={filter === opt.value}
+                    onClick={() => setFilter(opt.value)}
+                    className="wa-chip shrink-0 whitespace-nowrap"
+                  >
+                    {opt.label}
+                    {count !== null && <span className="ml-1 opacity-70">{count}</span>}
+                  </button>
+                </Fragment>
+              );
+            })
           ) : (
           <DropdownMenu>
             <DropdownMenuTrigger className="inline-flex items-center justify-center h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground rounded-md hover:bg-muted">
@@ -423,8 +465,16 @@ export function ConversationList({
           parent's overflow-hidden with no scrollbar (issue #229). */}
       <ScrollArea className="min-h-0 flex-1">
         {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <div className="space-y-1 p-2" role="status" aria-label="Loading chats">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} style={{ animationDelay: `${i * 100}ms` }} className="flex animate-pulse items-center gap-3 rounded-lg p-2">
+                <div className="h-12 w-12 shrink-0 rounded-full bg-muted" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3 w-2/5 rounded bg-muted" />
+                  <div className="h-2.5 w-4/5 rounded bg-muted/70" />
+                </div>
+              </div>
+            ))}
           </div>
         ) : filtered.length === 0 ? (
           <div className="px-4 py-12 text-center">
