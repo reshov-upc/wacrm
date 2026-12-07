@@ -45,11 +45,18 @@ export function useMyPhones(enabled: boolean, resyncToken: number): Set<string> 
 
 /**
  * Owner of every owned phone (phone -> agent email) for members who are NOT
- * limited to their own chats, i.e. admins. Needs migration 064; without it the
+ * limited to their own chats, i.e. admins, plus the list of agents. Needs migration 064; without it the
  * database returns only the caller's own rows. Null for scoped agents and while loading.
  */
-export function useOwnerMap(enabled: boolean, resyncToken: number): Map<string, string> | null {
-  const [owners, setOwners] = useState<Map<string, string> | null>(null)
+export interface OwnerInfo {
+  /** phone -> agent email */
+  owners: Map<string, string>
+  /** every agent with a profile in this account (scoped agents), whether or not they own a chat yet */
+  agents: { email: string; name: string }[]
+}
+
+export function useOwnerMap(enabled: boolean, resyncToken: number): OwnerInfo | null {
+  const [owners, setOwners] = useState<OwnerInfo | null>(null)
 
   useEffect(() => {
     if (!enabled) return
@@ -71,7 +78,13 @@ export function useOwnerMap(enabled: boolean, resyncToken: number): Map<string, 
         data.forEach((row) => map.set(row.phone, row.agent_email))
         if (data.length < PAGE) break
       }
-      if (!cancelled) setOwners(map)
+      const { data: agentRows } = await supabase
+        .from('profiles')
+        .select('email, full_name')
+        .eq('inbox_scope', 'assigned')
+        .order('full_name')
+      const agents = (agentRows ?? []).map((r) => ({ email: String(r.email).toLowerCase(), name: r.full_name || r.email }))
+      if (!cancelled) setOwners({ owners: map, agents })
     })()
     return () => {
       cancelled = true
