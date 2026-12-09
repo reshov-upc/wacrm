@@ -21,7 +21,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"to\": \"+919087134018\",\n  \"type\": \"template\",\n  \"template\": {\n    \"name\": \"hello_world\",\n    \"language\": \"en_US\"\n  }\n}",
+        "jsonBody": "={\n  \"to\": \"+919087134018\",\n  \"type\": \"template\",\n  \"template\": {\n    \"name\": \"welcome_message_v2\",\n    \"language\": \"en_US\"\n  }\n}",
         "options": {}
       },
       "name": "Send via wacrm (Parents)",
