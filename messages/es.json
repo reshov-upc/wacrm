@@ -325,6 +325,10 @@
         "hoursOnly": "{value} h",
         "days": "{value} d {remainder} h",
         "daysOnly": "{value} d"
+      },
+      "embed": {
+        "title": "Analítica de {account}",
+        "adminsOnly": "La analítica solo está disponible para administradores."
       }
     }
   },

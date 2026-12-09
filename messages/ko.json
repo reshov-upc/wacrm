@@ -325,6 +325,10 @@
         "hoursOnly": "{value}시간",
         "days": "{value}일 {remainder}시간",
         "daysOnly": "{value}일"
+      },
+      "embed": {
+        "title": "{account} 분석",
+        "adminsOnly": "분석은 관리자만 볼 수 있습니다."
       }
     }
   },

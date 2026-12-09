@@ -8,6 +8,7 @@ import { resolveEmbedConversationId } from '@/lib/embed/resolve'
 import { ensureAgent, EmbedAgentError } from '@/lib/embed/agents'
 import { SendMessageError } from '@/lib/whatsapp/send-message'
 import { TtlCache } from '@/lib/embed/ttl-cache'
+import { EMBED_COOKIE, embedCookieAttributes } from '@/lib/embed/frame-cookies'
 
 // Agents already set up in a tenant (key: schema:email:scope), and the chat
 // for each phone (key: schema:account:phone). Every Supabase round trip here
@@ -18,7 +19,7 @@ const knownChats = new TtlCache<string>(10 * 60 * 1000)
 const MIN_SESSION_LEFT_MS = 10 * 60 * 1000
 
 /**
- * GET /embed/start?token=<jwt>[&view=inbox]
+ * GET /embed/start?token=<jwt>[&view=inbox|analytics]
  *
  * Entry point for the iframe in the admin app. Verifies the short-lived
  * token minted by the gateway, finds or creates that agent's own wacrm user
@@ -69,9 +70,12 @@ export async function GET(request: NextRequest) {
   // Without one, open the inbox. `view=inbox` (the admin app's expanded
   // view) opens that chat inside the inbox, next to the chat list. It only
   // picks the page: which chat opens still comes from the signed token.
-  const inInbox = !claims.phone || request.nextUrl.searchParams.get('view') === 'inbox'
-  const target = new URL(inInbox ? '/embed/inbox' : '/embed/chat', request.nextUrl.origin)
-  const phone = claims.phone
+  // `view=analytics` opens the account's analytics instead, and ignores any phone.
+  const view = request.nextUrl.searchParams.get('view')
+  const analytics = view === 'analytics'
+  const inInbox = !claims.phone || view === 'inbox'
+  const target = new URL(analytics ? '/embed/analytics' : inInbox ? '/embed/inbox' : '/embed/chat', request.nextUrl.origin)
+  const phone = analytics ? undefined : claims.phone
   const resolveChat = async (): Promise<NextResponse | null> => {
     if (!phone) return null
     try {
@@ -95,9 +99,10 @@ export async function GET(request: NextRequest) {
   // and dev needs it: nanny.localhost framed from localhost:5173 is
   // cross-site, so a Lax cookie is never sent and the frame lands on /login.
   // Other plain-http hosts (and Safari on localhost) fall back to Lax.
-  const hostname = (hostFromHeaders((name) => request.headers.get(name)) ?? '').replace(/:\d+$/, '')
-  const isHttps =
-    request.nextUrl.protocol === 'https:' || hostname === 'localhost' || hostname.endsWith('.localhost')
+  const cookieAttributes = embedCookieAttributes(
+    hostFromHeaders((name) => request.headers.get(name)) ?? '',
+    request.nextUrl.protocol,
+  )
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -107,14 +112,9 @@ export async function GET(request: NextRequest) {
         getAll: () => request.cookies.getAll(),
         setAll: (cookies) =>
           cookies.forEach(({ name, value, options }) =>
-            response.cookies.set(name, value, {
-              ...options,
-              sameSite: isHttps ? 'none' : 'lax',
-              secure: isHttps,
-              // Partitioned (CHIPS) keeps the cookie working where plain
-              // third-party cookies are being phased out.
-              partitioned: isHttps,
-            } as Parameters<typeof response.cookies.set>[2]),
+            // Partitioned (CHIPS) keeps the cookie working where plain
+            // third-party cookies are being phased out.
+            response.cookies.set(name, value, { ...options, ...cookieAttributes }),
           ),
       },
     },
@@ -150,6 +150,8 @@ export async function GET(request: NextRequest) {
   // tenant's host. nextUrl.origin is the server's own host (localhost in dev,
   // whatever a proxy forwards in prod), which can be another tenant's host.
   response.headers.set('Location', `${target.pathname}${target.search}`)
+  // Tells every later cookie write in this frame to keep the same attributes (see frame-cookies.ts).
+  response.cookies.set(EMBED_COOKIE, '1', { path: '/', maxAge: 400 * 24 * 60 * 60, ...cookieAttributes })
   return response
 }
 

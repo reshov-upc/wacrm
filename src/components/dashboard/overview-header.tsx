@@ -30,6 +30,28 @@ const NEW_ITEMS = [
   { key: 'newAutomation', href: '/automations/new', icon: Zap },
 ] as const
 
+/** Today / 7 / 30 / 90 days: the overview's date range. */
+export function RangeTabs({
+  range,
+  onRangeChange,
+}: {
+  range: OverviewRange
+  onRangeChange: (range: OverviewRange) => void
+}) {
+  const t = useTranslations('Dashboard.overview.header')
+  return (
+    <Tabs value={String(range)} onValueChange={(v) => onRangeChange(Number(v) as OverviewRange)}>
+      <TabsList aria-label={t('rangeLabel')}>
+        {OVERVIEW_RANGES.map((r) => (
+          <TabsTrigger key={r} value={String(r)} className="px-2.5 text-xs">
+            {t(`range.${r}`)}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
+  )
+}
+
 function partOfDay(date: Date): 'morning' | 'afternoon' | 'evening' {
   const h = date.getHours()
   if (h < 12) return 'morning'
@@ -88,15 +110,7 @@ export function OverviewHeader({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <WhatsAppHealthChip />
-        <Tabs value={String(range)} onValueChange={(v) => onRangeChange(Number(v) as OverviewRange)}>
-          <TabsList aria-label={t('rangeLabel')}>
-            {OVERVIEW_RANGES.map((r) => (
-              <TabsTrigger key={r} value={String(r)} className="px-2.5 text-xs">
-                {t(`range.${r}`)}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+        <RangeTabs range={range} onRangeChange={onRangeChange} />
         <DropdownMenu>
           <DropdownMenuTrigger className={buttonVariants({ size: 'sm' })}>
             <Plus aria-hidden />
