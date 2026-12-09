@@ -155,7 +155,8 @@ function EmbedChat() {
 
   // Tell the admin app which business number this chat is on, for its panel title.
   useEffect(() => {
-    fetch("/api/whatsapp/health", { cache: "no-store" })
+    // The route allows a 5-minute private cache; the number rarely changes.
+    fetch("/api/whatsapp/health")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => d?.displayPhoneNumber && window.parent?.postMessage({ type: "wacrm-embed:account", phone: d.displayPhoneNumber }, "*"))
       .catch(() => {});

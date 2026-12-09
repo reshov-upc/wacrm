@@ -9,6 +9,7 @@ import {
   type PhoneHealth,
 } from '@/lib/whatsapp/phone-health'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
+import { phoneHealthCache } from '@/lib/whatsapp/phone-health-cache'
 
 const CACHE_HEADERS = { 'Cache-Control': 'private, max-age=300' }
 
@@ -40,10 +41,12 @@ async function GETHandler() {
     }
 
     try {
-      const info = await getPhoneNumberHealth({
-        phoneNumberId: config.phone_number_id,
-        accessToken: decrypt(config.access_token),
-      })
+      const info = await phoneHealthCache.getOrLoad(config.phone_number_id, () =>
+        getPhoneNumberHealth({
+          phoneNumberId: config.phone_number_id,
+          accessToken: decrypt(config.access_token),
+        }),
+      )
       return reply({
         state: 'connected',
         displayPhoneNumber: info.display_phone_number ?? null,

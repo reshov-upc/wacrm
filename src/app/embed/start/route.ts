@@ -3,10 +3,19 @@ import { createServerClient } from '@supabase/ssr'
 import { adminClientForSchema } from '@/lib/supabase/admin'
 import { tenantForRequest, TenantError } from '@/lib/tenant/context'
 import { hostFromHeaders } from '@/lib/tenant/config'
-import { verifyEmbedToken } from '@/lib/embed/token'
+import { verifyEmbedToken, type InboxScope } from '@/lib/embed/token'
 import { resolveEmbedConversationId } from '@/lib/embed/resolve'
 import { ensureAgent, EmbedAgentError } from '@/lib/embed/agents'
 import { SendMessageError } from '@/lib/whatsapp/send-message'
+import { TtlCache } from '@/lib/embed/ttl-cache'
+
+// Agents already set up in a tenant (key: schema:email:scope), and the chat
+// for each phone (key: schema:account:phone). Every Supabase round trip here
+// costs a few hundred ms, so repeat opens skip them for ten minutes.
+const knownAgents = new TtlCache<{ userId: string; accountId: string }>(10 * 60 * 1000)
+const knownChats = new TtlCache<string>(10 * 60 * 1000)
+// A session that still has this long to live is reused instead of signing in again.
+const MIN_SESSION_LEFT_MS = 10 * 60 * 1000
 
 /**
  * GET /embed/start?token=<jwt>[&view=inbox]
@@ -42,7 +51,11 @@ export async function GET(request: NextRequest) {
   const admin = adminClientForSchema(tenant.schema)
   let accountId: string
   try {
-    ;({ accountId } = await ensureAgent(admin, claims, tenant))
+    // An agent opens many chats in a row: after the first, skip the profile /
+    // scope / login checks for a while. A changed scope is a different key.
+    ;({ accountId } = await knownAgents.getOrLoad(`${tenant.schema}:${claims.email}:${claims.scope}`, () =>
+      ensureAgent(admin, claims, tenant),
+    ))
   } catch (err) {
     if (err instanceof EmbedAgentError) {
       return new NextResponse(err.message, { status: err.status })
@@ -58,23 +71,25 @@ export async function GET(request: NextRequest) {
   // picks the page: which chat opens still comes from the signed token.
   const inInbox = !claims.phone || request.nextUrl.searchParams.get('view') === 'inbox'
   const target = new URL(inInbox ? '/embed/inbox' : '/embed/chat', request.nextUrl.origin)
-  if (claims.phone) {
+  const phone = claims.phone
+  const resolveChat = async (): Promise<NextResponse | null> => {
+    if (!phone) return null
     try {
-      const conversationId = await resolveEmbedConversationId(admin, accountId, claims.phone, claims.contactName)
-      if (!conversationId) return new NextResponse('Could not load chat', { status: 500 })
+      const conversationId = await knownChats.getOrLoad(`${tenant.schema}:${accountId}:${phone}`, async () => {
+        const id = await resolveEmbedConversationId(admin, accountId, phone, claims.contactName)
+        if (!id) throw new Error('no conversation')
+        return id
+      })
       target.searchParams.set('c', conversationId)
+      return null
     } catch (err) {
       const message = err instanceof SendMessageError ? err.message : 'Could not load chat'
       return new NextResponse(message, { status: err instanceof SendMessageError ? err.status : 500 })
     }
   }
-  // Relative Location: the browser stays on the host it loaded, which is the
-  // tenant's host. nextUrl.origin is the server's own host (localhost in dev,
-  // whatever a proxy forwards in prod), which can be another tenant's host.
-  const response = new NextResponse(null, {
-    status: 303,
-    headers: { Location: `${target.pathname}${target.search}`, 'Cache-Control': 'no-store' },
-  })
+
+  // Location is set once the chat is resolved; the sign-in writes its cookies onto this response.
+  const response = new NextResponse(null, { status: 303, headers: { 'Cache-Control': 'no-store' } })
   // Cross-site framing needs SameSite=None, which browsers only accept with
   // Secure. Chrome treats http://localhost and http://*.localhost as secure,
   // and dev needs it: nanny.localhost framed from localhost:5173 is
@@ -104,28 +119,37 @@ export async function GET(request: NextRequest) {
       },
     },
   )
-  // Both tenants share one auth.users row per person, and Supabase keeps one
-  // magic-link token per user: a second generateLink replaces the first
-  // token. The admin app opens the Nanny and Parents frames at once for the
-  // same agent, so without this lock one of them fails verifyOtp.
-  const started = await oneAtATime(claims.email, async () => {
-    const { data: link, error: linkError } = await admin.auth.admin.generateLink({
-      type: 'magiclink',
-      email: claims.email,
+  const signIn = async (): Promise<boolean> => {
+    // The frame still holds a session for this agent and scope: no new sign-in needed.
+    const { data } = await supabase.auth.getSession()
+    if (data.session && sessionFits(data.session.access_token, claims.email, claims.scope)) return true
+    return oneAtATime(claims.email, async () => {
+      const { data: link, error: linkError } = await admin.auth.admin.generateLink({
+        type: 'magiclink',
+        email: claims.email,
+      })
+      const tokenHash = link?.properties?.hashed_token
+      if (linkError || !tokenHash) {
+        console.error('[embed/start] generateLink failed:', linkError?.message)
+        return false
+      }
+      const { error } = await supabase.auth.verifyOtp({
+        token_hash: tokenHash,
+        type: 'magiclink',
+      })
+      if (error) console.error('[embed/start] verifyOtp failed:', error.message)
+      return !error
     })
-    const tokenHash = link?.properties?.hashed_token
-    if (linkError || !tokenHash) {
-      console.error('[embed/start] generateLink failed:', linkError?.message)
-      return false
-    }
-    const { error } = await supabase.auth.verifyOtp({
-      token_hash: tokenHash,
-      type: 'magiclink',
-    })
-    if (error) console.error('[embed/start] verifyOtp failed:', error.message)
-    return !error
-  })
+  }
+
+  // Finding the chat and signing in don't depend on each other.
+  const [chatError, started] = await Promise.all([resolveChat(), signIn()])
+  if (chatError) return chatError
   if (!started) return new NextResponse('Could not start session', { status: 500 })
+  // Relative Location: the browser stays on the host it loaded, which is the
+  // tenant's host. nextUrl.origin is the server's own host (localhost in dev,
+  // whatever a proxy forwards in prod), which can be another tenant's host.
+  response.headers.set('Location', `${target.pathname}${target.search}`)
   return response
 }
 
@@ -140,4 +164,25 @@ function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
     if (signInQueue.get(key) === tail) signInQueue.delete(key)
   })
   return run
+}
+
+// Whether the frame's existing access token belongs to this agent, carries the
+// scope the token asks for (the database rules read it from the JWT) and has
+// time left. Read without verifying: it only decides whether to skip a fresh
+// sign-in, and Supabase still verifies the token on every request.
+function sessionFits(accessToken: string, email: string, scope: InboxScope): boolean {
+  try {
+    const payload = JSON.parse(Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString('utf8')) as {
+      email?: string
+      exp?: number
+      app_metadata?: { inbox_scope?: string }
+    }
+    return (
+      payload.email?.toLowerCase() === email &&
+      payload.app_metadata?.inbox_scope === scope &&
+      (payload.exp ?? 0) * 1000 - Date.now() > MIN_SESSION_LEFT_MS
+    )
+  } catch {
+    return false
+  }
 }

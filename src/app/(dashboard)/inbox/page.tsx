@@ -97,7 +97,8 @@ function InboxPageInner() {
     if (!embed) return;
     const schema = getBrowserSchema().replace(/_wacrm$/, "");
     setAccountName(schema === "public" ? "Nanny" : schema.charAt(0).toUpperCase() + schema.slice(1));
-    fetch("/api/whatsapp/health", { cache: "no-store" })
+    // The route allows a 5-minute private cache; the number rarely changes.
+    fetch("/api/whatsapp/health")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setAccountPhone(d?.displayPhoneNumber ?? null))
       .catch(() => {});
@@ -188,6 +189,31 @@ function InboxPageInner() {
   // back to the deep-linked conversation if they've already clicked
   // elsewhere.
   const autoSelectedForDeepLinkRef = useRef<string | null>(null);
+
+  // Open a linked chat (?c=, e.g. the admin app's expanded view) as soon as it
+  // loads on its own, instead of waiting for the full chat list (hundreds of
+  // rows with contacts and tags). handleConversationsLoaded then finds it
+  // already selected. Clicking a chat sets the ref first, so this stays out.
+  useEffect(() => {
+    if (!deepLinkConvId || autoSelectedForDeepLinkRef.current === deepLinkConvId) return;
+    let cancelled = false;
+    createClient()
+      .from("conversations")
+      .select(CONVERSATION_SELECT)
+      .eq("id", deepLinkConvId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (cancelled || !data || autoSelectedForDeepLinkRef.current === deepLinkConvId) return;
+        const linked = normalizeConversation(data);
+        autoSelectedForDeepLinkRef.current = deepLinkConvId;
+        setActiveConversation(linked);
+        setActiveContact(linked.contact ?? null);
+        setMessages([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [deepLinkConvId]);
 
   // Tracks conversations whose hydrate fetch is currently in flight. The
   // conv-INSERT and the first-message-INSERT events both call into

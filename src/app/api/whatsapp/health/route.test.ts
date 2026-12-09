@@ -31,8 +31,10 @@ vi.mock('@/lib/whatsapp/meta-api', () => ({
 }))
 
 import { GET } from './route'
+import { phoneHealthCache } from '@/lib/whatsapp/phone-health-cache'
 
 beforeEach(() => {
+  phoneHealthCache.clear()
   storedConfig = null
   getPhoneNumberHealth.mockReset()
 })
