@@ -46,5 +46,5 @@ next-env.d.ts
 # supabase
 supabase/.temp/
 
-# production deploy settings (see deploy/production.env.example)
+# local deploy secrets, never commit
 deploy/production.env
