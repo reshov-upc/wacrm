@@ -9,12 +9,13 @@ import { ensureAgent, EmbedAgentError } from '@/lib/embed/agents'
 import { SendMessageError } from '@/lib/whatsapp/send-message'
 
 /**
- * GET /embed/start?token=<jwt>
+ * GET /embed/start?token=<jwt>[&view=inbox]
  *
  * Entry point for the iframe in the admin app. Verifies the short-lived
  * token minted by the gateway, finds or creates that agent's own wacrm user
  * (see ensureAgent), signs them in and redirects to the inbox, or to the
- * chat for the requested phone number.
+ * chat for the requested phone number (on its own, or with view=inbox
+ * selected in the inbox).
  *
  * Session cookies are written with SameSite=None; Secure so the browser
  * sends them when wacrm is framed from another origin (the admin app).
@@ -52,8 +53,11 @@ export async function GET(request: NextRequest) {
 
   // With a phone, resolve the conversation here (service role, no extra
   // browser round trip) so the chat page can load it straight away.
-  // Without one, open the inbox.
-  const target = new URL(claims.phone ? '/embed/chat' : '/embed/inbox', request.nextUrl.origin)
+  // Without one, open the inbox. `view=inbox` (the admin app's expanded
+  // view) opens that chat inside the inbox, next to the chat list. It only
+  // picks the page: which chat opens still comes from the signed token.
+  const inInbox = !claims.phone || request.nextUrl.searchParams.get('view') === 'inbox'
+  const target = new URL(inInbox ? '/embed/inbox' : '/embed/chat', request.nextUrl.origin)
   if (claims.phone) {
     try {
       const conversationId = await resolveEmbedConversationId(admin, accountId, claims.phone, claims.contactName)

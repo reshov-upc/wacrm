@@ -127,6 +127,14 @@ function InboxPageInner() {
     : conversations;
   const unreadChats = (mine: boolean) =>
     conversations.filter((c) => isMine(c) === mine && c.unread_count > 0).length;
+  // A chat opened by link (?c=, e.g. the admin app's expanded view) may not be the agent's own:
+  // show the tab that lists it, once per chat. Done during render because myPhones and the
+  // list load in either order.
+  const [tabShownFor, setTabShownFor] = useState<string | null>(null);
+  if (myPhones && activeConversation && activeConversation.id === deepLinkConvId && tabShownFor !== deepLinkConvId) {
+    setTabShownFor(deepLinkConvId);
+    setTab(isMine(activeConversation) ? "mine" : "unassigned");
+  }
 
   /**
    * Whether the desktop contact sidebar (tags / deals / notes) is shown.
