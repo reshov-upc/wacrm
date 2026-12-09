@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { useMyPhones, useOwnerMap } from "@/lib/embed/use-my-phones";
 import { normalizePhone } from "@/lib/whatsapp/phone-utils";
 import { EmbedLoading } from "@/components/embed/embed-loading";
+import { AppVersion } from "@/components/layout/app-version";
 import { ChevronDown, Users, WifiOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -724,6 +725,7 @@ function InboxPageInner() {
               embed && (
                 <>
                   <div className="relative bg-white">
+                    <AppVersion className="absolute right-3 top-2.5" />
                     <div className="wa-list-top whitespace-nowrap">
                       {accountName ? `Maasi ${accountName} WhatsApp` : "Maasi WhatsApp"}
                       {accountPhone && <span className="wa-list-phone">{accountPhone}</span>}
