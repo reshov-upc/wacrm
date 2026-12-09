@@ -17,6 +17,7 @@
 // revoke and re-issue.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
@@ -139,7 +140,7 @@ function getBaseUrl(request: Request): string {
 
 const MAX_LABEL_LEN = 80;
 
-export async function GET() {
+async function GETHandler() {
   try {
     const ctx = await requireRole("admin");
 
@@ -167,7 +168,7 @@ export async function GET() {
   }
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     const ctx = await requireRole("admin");
 
@@ -254,3 +255,6 @@ export async function POST(request: Request) {
     return toErrorResponse(err);
   }
 }
+
+export const GET = withTenant(GETHandler)
+export const POST = withTenant(POSTHandler)

@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
@@ -5,7 +6,7 @@ import { getT } from '@/lib/i18n/translate'
 
 const t = getT('Api')
 
-export async function POST(
+async function POSTHandler(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -91,3 +92,5 @@ export async function POST(
 
   return NextResponse.json({ automation: copy }, { status: 201 })
 }
+
+export const POST = withTenant(POSTHandler)

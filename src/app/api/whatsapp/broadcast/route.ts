@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { sendTemplateMessage } from '@/lib/whatsapp/meta-api'
@@ -61,7 +62,7 @@ interface NewRecipient {
   messageParams?: SendTimeParams
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     // Requires the 'agent' role — `canSendMessages` in lib/auth/roles is
     // explicit that running broadcasts is a write operation and that
@@ -248,3 +249,5 @@ export async function POST(request: Request) {
     return toErrorResponse(error)
   }
 }
+
+export const POST = withTenant(POSTHandler)

@@ -6,6 +6,7 @@
 // any message is returned — a foreign or unknown id → 404.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { requireApiKey } from '@/lib/auth/api-context';
 import { okList, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
 import {
@@ -16,7 +17,7 @@ import {
 import { serializeMessage } from '@/lib/api/v1/conversations';
 import type { Message } from '@/types';
 
-export async function GET(
+async function GETHandler(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -63,3 +64,5 @@ export async function GET(
     return toApiErrorResponse(err);
   }
 }
+
+export const GET = withTenant(GETHandler)

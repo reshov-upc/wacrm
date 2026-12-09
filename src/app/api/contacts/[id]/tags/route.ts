@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server';
 
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
@@ -23,7 +24,7 @@ async function readTagId(request: Request): Promise<string | null> {
     : null;
 }
 
-export async function POST(
+async function POSTHandler(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -51,7 +52,7 @@ export async function POST(
   }
 }
 
-export async function DELETE(
+async function DELETEHandler(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -77,3 +78,6 @@ export async function DELETE(
     return toErrorResponse(error);
   }
 }
+
+export const POST = withTenant(POSTHandler)
+export const DELETE = withTenant(DELETEHandler)

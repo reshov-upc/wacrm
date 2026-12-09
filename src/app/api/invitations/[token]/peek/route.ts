@@ -21,6 +21,7 @@
 //     theoretical, but rate limiting is cheap insurance.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from "next/server";
 
 import { hashInviteToken } from "@/lib/auth/invitations";
@@ -32,7 +33,7 @@ import {
 } from "@/lib/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 
-export async function GET(
+async function GETHandler(
   request: Request,
   { params }: { params: Promise<{ token: string }> },
 ) {
@@ -67,3 +68,5 @@ export async function GET(
   // metadata or ok:false with a reason. Forward verbatim.
   return NextResponse.json(data);
 }
+
+export const GET = withTenant(GETHandler)

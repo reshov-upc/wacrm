@@ -18,6 +18,7 @@
 //   silently hand their account away.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from "next/server";
 import type { PostgrestError } from "@supabase/supabase-js";
 
@@ -55,7 +56,7 @@ function looksLikeUuid(v: unknown): v is string {
   );
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     // `requireRole('owner')` is belt-and-braces — the RPC checks
     // this too, but failing fast here saves a Supabase round trip
@@ -95,3 +96,5 @@ export async function POST(request: Request) {
     return toErrorResponse(err);
   }
 }
+
+export const POST = withTenant(POSTHandler)

@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { decrypt } from '@/lib/whatsapp/encryption'
@@ -32,7 +33,7 @@ const t = getT('Api')
  * rather than a generic error toast. The combined `live` flag is
  * what the UI badges on.
  */
-export async function GET() {
+async function GETHandler() {
   const supabase = await createClient()
   const {
     data: { user },
@@ -161,3 +162,5 @@ export async function GET() {
     subscribed_apps_at: config.subscribed_apps_at ?? null,
   })
 }
+
+export const GET = withTenant(GETHandler)

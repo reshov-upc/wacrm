@@ -44,7 +44,7 @@ import { POST } from './route'
 import { __resetRateLimitForTests } from '@/lib/rate-limit'
 
 function reindex() {
-  return POST() as unknown as Promise<{ status: number; body: Record<string, unknown> }>
+  return POST(new Request('http://localhost/')) as unknown as Promise<{ status: number; body: Record<string, unknown> }>
 }
 
 beforeEach(() => {

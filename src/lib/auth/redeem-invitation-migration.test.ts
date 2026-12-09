@@ -14,6 +14,8 @@ const tablesWithoutDomainData = new Set([
   "account_invitations",
   "member_presence",
   "pending_message_statuses",
+  // Only the gateway writes it, only for the shared embed account.
+  "phone_owner",
 ]);
 
 function accountScopedTables(): Set<string> {

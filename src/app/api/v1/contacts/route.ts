@@ -8,6 +8,7 @@
 // `created: false`; a new row returns 201 with `created: true`.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { requireApiKey } from '@/lib/auth/api-context';
 import { ok, okList, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
 import {
@@ -28,7 +29,7 @@ import {
   contactSearchFilter,
 } from '@/lib/api/v1/contacts';
 
-export async function GET(request: Request) {
+async function GETHandler(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'contacts:read');
     const { limit, cursor } = parseListParams(request);
@@ -92,7 +93,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'contacts:write');
 
@@ -147,3 +148,6 @@ export async function POST(request: Request) {
     return toApiErrorResponse(err);
   }
 }
+
+export const GET = withTenant(GETHandler)
+export const POST = withTenant(POSTHandler)

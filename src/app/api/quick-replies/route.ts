@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { getCurrentAccount, requireRole, toErrorResponse } from '@/lib/auth/account'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
@@ -11,7 +12,7 @@ const t = getT('Api')
 // the automations route: RLS-scoped read via the user client, service-
 // role write after an explicit role check.
 
-export async function GET() {
+async function GETHandler() {
   try {
     const { supabase } = await getCurrentAccount()
     // RLS (quick_replies_select) scopes to the caller's account.
@@ -26,7 +27,7 @@ export async function GET() {
   }
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   let ctx
   try {
     ctx = await requireRole('agent')
@@ -81,3 +82,6 @@ export async function POST(request: Request) {
   }
   return NextResponse.json({ quick_reply: data }, { status: 201 })
 }
+
+export const GET = withTenant(GETHandler)
+export const POST = withTenant(POSTHandler)

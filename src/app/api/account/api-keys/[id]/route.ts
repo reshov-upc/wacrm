@@ -12,6 +12,7 @@
 // set, `findActiveKeyByHash` returns null and the key 401s.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server';
 
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
@@ -24,7 +25,7 @@ import { getT } from '@/lib/i18n/translate';
 
 const t = getT('Api');
 
-export async function DELETE(
+async function DELETEHandler(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -72,3 +73,5 @@ export async function DELETE(
     return toErrorResponse(err);
   }
 }
+
+export const DELETE = withTenant(DELETEHandler)

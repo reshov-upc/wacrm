@@ -138,3 +138,56 @@ describe("middleware — every dashboard route requires a session", () => {
     expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
   });
 });
+
+describe("middleware — gateway agents stay inside the embedded inbox", () => {
+  const gateway = (scope: "all" | "assigned") => ({
+    id: "agent-1",
+    app_metadata: { source: "upc-gateway", inbox_scope: scope },
+  });
+
+  it.each(["all", "assigned"] as const)("redirects a %s-scope gateway agent off the dashboard to /embed/inbox", async (scope) => {
+    mockUser = gateway(scope) as never;
+    const res = await middleware(new NextRequest("https://app.test/inbox?c=abc"));
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/embed/inbox");
+  });
+
+  it("redirects other dashboard pages too (contacts, settings, /)", async () => {
+    mockUser = gateway("all") as never;
+    for (const path of ["/contacts", "/settings/team", "/broadcasts", "/"]) {
+      const res = await middleware(new NextRequest(`https://app.test${path}`));
+      expect(res.status, path).toBe(307);
+      expect(new URL(res.headers.get("location")!).pathname, path).toBe("/embed/inbox");
+    }
+  });
+
+  it("lets them use /embed pages", async () => {
+    mockUser = gateway("all") as never;
+    const res = await middleware(new NextRequest("https://app.test/embed/chat?c=abc"));
+    expect(res.status).toBe(200);
+  });
+
+  it("lets them call the APIs the embedded inbox uses", async () => {
+    mockUser = gateway("all") as never;
+    for (const path of ["/api/whatsapp/send", "/api/whatsapp/health", "/api/quick-replies", "/api/ai/draft"]) {
+      const res = await middleware(new NextRequest(`https://app.test${path}`));
+      expect(res.status, path).toBe(200);
+    }
+  });
+
+  it("blocks the other APIs with 403", async () => {
+    mockUser = gateway("all") as never;
+    for (const path of ["/api/account/members", "/api/automations", "/api/flows", "/api/contacts/1", "/api/v1/contacts", "/api/whatsapp/config", "/api/whatsapp/broadcast", "/api/ai/knowledge"]) {
+      const res = await middleware(new NextRequest(`https://app.test${path}`));
+      expect(res.status, path).toBe(403);
+    }
+  });
+
+  it("leaves normal CRM users alone", async () => {
+    mockUser = { id: "owner", app_metadata: { provider: "email" } } as never;
+    for (const path of ["/inbox", "/settings", "/api/account/members"]) {
+      const res = await middleware(new NextRequest(`https://app.test${path}`));
+      expect(res.status, path).toBe(200);
+    }
+  });
+});

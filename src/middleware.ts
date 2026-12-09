@@ -1,8 +1,15 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { isEmbedApiPath, isEmbedOnlyUser } from '@/lib/embed/confine'
+import { EMBED_COOKIE, embedCookieAttributes } from '@/lib/embed/frame-cookies'
+import { hostFromHeaders } from '@/lib/tenant/config'
 
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
+  // A session made by /embed/start (the admin app's frame) keeps its cross-site cookie attributes.
+  const embedAttributes = request.cookies.has(EMBED_COOKIE)
+    ? embedCookieAttributes(hostFromHeaders((name) => request.headers.get(name)) ?? '', request.nextUrl.protocol)
+    : null
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -16,7 +23,7 @@ export async function middleware(request: NextRequest) {
           cookiesToSet.forEach(({ name, value, options }) => request.cookies.set(name, value))
           supabaseResponse = NextResponse.next({ request })
           cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options)
+            supabaseResponse.cookies.set(name, value, embedAttributes ? { ...options, ...embedAttributes } : options)
           )
         },
       },
@@ -40,6 +47,25 @@ export async function middleware(request: NextRequest) {
       response.cookies.set(cookie)
     })
     return response
+  }
+
+  // Agents created by the gateway (app_metadata.source, set server-side and never
+  // changed) belong to the embedded inbox only, whatever their chat scope: an agent
+  // who may see every chat still must not reach the CRM dashboard. A person-wide
+  // scope claim in the token is unreliable (one login serves both tenants and the
+  // last sign-in wins), so the marker decides; 'assigned' stays as a second signal.
+  const path = request.nextUrl.pathname
+  if (isEmbedOnlyUser(user)) {
+    if (path.startsWith('/api/')) {
+      if (!isEmbedApiPath(path)) {
+        return withRefreshedCookies(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+      }
+    } else if (!['/embed/', '/auth/'].some((p) => path.startsWith(p))) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/embed/inbox'
+      url.search = ''
+      return withRefreshedCookies(NextResponse.redirect(url))
+    }
   }
 
   // Auth pages - redirect to dashboard if already logged in.
@@ -72,7 +98,7 @@ export async function middleware(request: NextRequest) {
   // Protected pages - redirect to login if not authenticated
   // Every top-level route under src/app/(dashboard)/ belongs here —
   // middleware.test.ts reads that directory and fails on a missing one.
-  const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/pipelines', '/broadcasts', '/automations', '/flows', '/agents', '/notifications', '/settings']
+  const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/pipelines', '/broadcasts', '/automations', '/flows', '/agents', '/notifications', '/settings', '/embed/chat', '/embed/inbox', '/embed/analytics']
   if (!user && protectedPaths.some(path => request.nextUrl.pathname.startsWith(path))) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'

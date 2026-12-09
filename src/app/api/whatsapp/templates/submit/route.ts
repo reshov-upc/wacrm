@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
@@ -117,7 +118,7 @@ async function saveTemplateRow(
  * On the Meta side this is a one-way trip — a row can only be
  * submitted; editing or deleting requires hsm_id and lives in PR 4.
  */
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     // Message templates are settings-class data: `canEditSettings` and the
     // message_templates_insert/update RLS policies (migration 017) both
@@ -313,3 +314,5 @@ export async function POST(request: Request) {
     )
   }
 }
+
+export const POST = withTenant(POSTHandler)

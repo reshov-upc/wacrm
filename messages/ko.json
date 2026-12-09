@@ -325,6 +325,10 @@
         "hoursOnly": "{value}시간",
         "days": "{value}일 {remainder}시간",
         "daysOnly": "{value}일"
+      },
+      "embed": {
+        "title": "{account} 분석",
+        "adminsOnly": "분석은 관리자만 볼 수 있습니다."
       }
     }
   },
@@ -509,7 +513,15 @@
       "send": "템플릿 보내기",
       "headerVarLabel": "헤더 {var}",
       "bodyVarLabel": "본문 {var}",
-      "urlButtonVarLabel": "URL 버튼 \"{text}\" — {var} 값"
+      "urlButtonVarLabel": "URL 버튼 \"{text}\" — {var} 값",
+      "tapToFill": "메시지에서 강조 표시된 빈칸을 눌러 값을 입력하세요.",
+      "checkAndSend": "메시지를 확인한 후 보내세요.",
+      "fieldsLeft": "빈칸 {count}개 남음",
+      "valueFor": "{var} 값",
+      "link": "링크",
+      "headerImage": "이미지",
+      "headerVideo": "동영상",
+      "headerDocument": "문서"
     },
     "sidebar": {
       "contactInfo": "연락처 정보",

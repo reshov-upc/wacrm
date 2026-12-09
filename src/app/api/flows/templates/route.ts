@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { listFlowTemplates } from '@/lib/flows/templates'
@@ -15,7 +16,7 @@ const t = getT('Api')
  *
  * Available to any signed-in user. Flows is in soft-GA.
  */
-export async function GET() {
+async function GETHandler() {
   const supabase = await createClient()
   const {
     data: { user },
@@ -35,3 +36,5 @@ export async function GET() {
   }))
   return NextResponse.json({ templates })
 }
+
+export const GET = withTenant(GETHandler)

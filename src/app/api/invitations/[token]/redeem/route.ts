@@ -17,6 +17,7 @@
 // guard makes brute-force retries pointless past a few attempts.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from "next/server";
 import type { PostgrestError } from "@supabase/supabase-js";
 
@@ -49,7 +50,7 @@ function rpcErrorToResponse(err: PostgrestError): NextResponse {
   );
 }
 
-export async function POST(
+async function POSTHandler(
   request: Request,
   { params }: { params: Promise<{ token: string }> },
 ) {
@@ -85,3 +86,5 @@ export async function POST(
 
   return NextResponse.json({ ok: true, accountId });
 }
+
+export const POST = withTenant(POSTHandler)

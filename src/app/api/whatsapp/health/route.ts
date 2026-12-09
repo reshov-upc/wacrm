@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account'
 import { decrypt } from '@/lib/whatsapp/encryption'
@@ -8,6 +9,7 @@ import {
   type PhoneHealth,
 } from '@/lib/whatsapp/phone-health'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
+import { phoneHealthCache } from '@/lib/whatsapp/phone-health-cache'
 
 const CACHE_HEADERS = { 'Cache-Control': 'private, max-age=300' }
 
@@ -21,7 +23,7 @@ const EMPTY: Omit<PhoneHealth, 'state'> = {
   limit: null,
 }
 
-export async function GET() {
+async function GETHandler() {
   try {
     const { supabase, accountId, userId } = await getCurrentAccount()
 
@@ -39,10 +41,12 @@ export async function GET() {
     }
 
     try {
-      const info = await getPhoneNumberHealth({
-        phoneNumberId: config.phone_number_id,
-        accessToken: decrypt(config.access_token),
-      })
+      const info = await phoneHealthCache.getOrLoad(config.phone_number_id, () =>
+        getPhoneNumberHealth({
+          phoneNumberId: config.phone_number_id,
+          accessToken: decrypt(config.access_token),
+        }),
+      )
       return reply({
         state: 'connected',
         displayPhoneNumber: info.display_phone_number ?? null,
@@ -57,3 +61,5 @@ export async function GET() {
     return toErrorResponse(err)
   }
 }
+
+export const GET = withTenant(GETHandler)

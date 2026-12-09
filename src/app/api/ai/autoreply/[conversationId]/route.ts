@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
@@ -27,7 +28,7 @@ type Params = { params: Promise<{ conversationId: string }> }
  * Writes go through the RLS-scoped SSR client, so a conversation outside
  * the caller's account simply isn't found (404).
  */
-export async function POST(request: Request, { params }: Params) {
+async function POSTHandler(request: Request, { params }: Params) {
   try {
     const { supabase, accountId, userId } = await requireRole('agent')
 
@@ -104,3 +105,5 @@ export async function POST(request: Request, { params }: Params) {
     return toErrorResponse(err)
   }
 }
+
+export const POST = withTenant(POSTHandler)

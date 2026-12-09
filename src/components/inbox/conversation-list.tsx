@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   CONVERSATION_SELECT,
@@ -11,7 +11,7 @@ import { applyInboxFilter, type InboxFilter } from "@/lib/inbox/inbox-filters";
 import { cn } from "@/lib/utils";
 import type { Conversation, ConversationStatus, Tag } from "@/types";
 import { Search, ChevronDown, X } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
+import { type Locale, format, formatDistanceToNow, isToday, isYesterday, differenceInCalendarDays } from "date-fns";
 import { useLocale, useTranslations } from "next-intl";
 import { getDateLocale } from "@/i18n/date-locale";
 import { Input } from "@/components/ui/input";
@@ -37,7 +37,21 @@ interface ConversationListProps {
    */
   resyncToken?: number;
   initialFilter?: InboxFilter;
+  /** Rendered above the search box (the embedded inbox puts its tabs here). */
+  header?: React.ReactNode;
+  /** WhatsApp-style timestamps ("10:42", "Yesterday", "Tuesday", "24/11/2026"). */
+  whatsappTime?: boolean;
+  /**
+   * Admin view of the embedded inbox: who owns a chat (the agent's email, or
+   * undefined when nobody does). Turns "Unassigned" into an owner-based filter,
+   * adds "Assigned" and an agent picker, all in the same chip row.
+   */
+  ownerOf?: (conversation: Conversation) => string | undefined;
+  /** Only chats owned by this agent (email); picked in the header's agent picker. */
+  agentFilter?: string;
 }
+
+type ListFilter = InboxFilter | "assigned";
 
 const STATUS_COLORS: Record<ConversationStatus, string> = {
   open: "bg-primary",
@@ -53,22 +67,35 @@ export function ConversationList({
   onConversationsLoaded,
   resyncToken = 0,
   initialFilter = "all",
+  header,
+  whatsappTime = false,
+  ownerOf,
+  agentFilter = "",
 }: ConversationListProps) {
   const t = useTranslations("Inbox.conversationList");
   
-  const FILTER_OPTIONS: { label: string; value: InboxFilter }[] = useMemo(() => [
+  const ownerMode = !!ownerOf;
+  const FILTER_OPTIONS: { label: string; value: ListFilter }[] = useMemo(() => [
     { label: t("filterAll"), value: "all" },
     { label: t("filterUnread"), value: "unread" },
     { label: t("filterWaiting"), value: "waiting" },
+    ...(ownerMode ? [{ label: "Assigned", value: "assigned" as const }] : []),
     { label: t("filterUnassigned"), value: "unassigned" },
     { label: t("filterExpiring"), value: "expiring" },
     { label: t("filterOpen"), value: "open" },
     { label: t("filterPending"), value: "pending" },
     { label: t("filterClosed"), value: "closed" },
-  ], [t]);
+  ], [t, ownerMode]);
 
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<InboxFilter>(initialFilter);
+  const [filter, setFilter] = useState<ListFilter>(initialFilter);
+  const agent = agentFilter;
+  // Picking an agent in the header shows their chats (adjusted while rendering, not in an effect).
+  const [seenAgent, setSeenAgent] = useState(agentFilter);
+  if (seenAgent !== agentFilter) {
+    setSeenAgent(agentFilter);
+    if (agentFilter) setFilter("assigned");
+  }
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -169,7 +196,18 @@ export function ConversationList({
   }, [tags]);
 
   const filtered = useMemo(() => {
-    let result = applyInboxFilter(conversations, filter, now);
+    let result: Conversation[];
+    if (ownerOf && filter === "assigned") {
+      result = conversations.filter((c) => {
+        const owner = ownerOf(c);
+        return !!owner && (!agent || owner === agent);
+      });
+    } else if (ownerOf && filter === "unassigned") {
+      result = conversations.filter((c) => !ownerOf(c));
+    } else {
+      result = applyInboxFilter(conversations, filter as InboxFilter, now);
+      if (ownerOf && agent) result = result.filter((c) => ownerOf(c) === agent);
+    }
 
     // Contact-based filters (tags via OR logic, exact company match).
     if (selectedTagIds.length > 0 || selectedCompany !== null) {
@@ -192,7 +230,7 @@ export function ConversationList({
     }
 
     return result;
-  }, [conversations, filter, now, search, selectedTagIds, selectedCompany]);
+  }, [conversations, filter, agent, ownerOf, now, search, selectedTagIds, selectedCompany]);
 
   const toggleTag = useCallback((id: string) => {
     setSelectedTagIds((prev) =>
@@ -227,9 +265,10 @@ export function ConversationList({
     // w-full on mobile so the list occupies the whole viewport when it's
     // the single pane showing; fixed 320px on desktop where it shares the
     // row with the thread + contact sidebar.
-    <div className="flex h-full w-full flex-col border-r border-border bg-card lg:w-80">
+    <div className="wa-list flex h-full w-full flex-col border-r border-border bg-card lg:w-80">
+      {header}
       {/* Search + Filter */}
-      <div className="space-y-2 border-b border-border p-3">
+      <div className="wa-search space-y-2 border-b border-border p-3">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -240,7 +279,30 @@ export function ConversationList({
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-1">
+        <div className={cn("wa-filters flex items-center gap-1", ownerMode ? "flex-nowrap overflow-x-auto" : "flex-wrap")}>
+          {whatsappTime ? (
+            FILTER_OPTIONS.map((opt) => {
+              const count =
+                ownerOf && opt.value === "assigned"
+                  ? conversations.filter((c) => !!ownerOf(c)).length
+                  : ownerOf && opt.value === "unassigned"
+                    ? conversations.filter((c) => !ownerOf(c)).length
+                    : null;
+              return (
+                <Fragment key={opt.value}>
+                  <button
+                    type="button"
+                    data-active={filter === opt.value}
+                    onClick={() => setFilter(opt.value)}
+                    className="wa-chip shrink-0 whitespace-nowrap"
+                  >
+                    {opt.label}
+                    {count !== null && <span className="ml-1 opacity-70">{count}</span>}
+                  </button>
+                </Fragment>
+              );
+            })
+          ) : (
           <DropdownMenu>
             <DropdownMenuTrigger className="inline-flex items-center justify-center h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground rounded-md hover:bg-muted">
                 {activeFilter?.label ?? t("filterAll")}
@@ -266,12 +328,13 @@ export function ConversationList({
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
+          )}
 
           {tags.length > 0 && (
             <DropdownMenu>
               <DropdownMenuTrigger
                 className={cn(
-                  "inline-flex items-center justify-center h-7 gap-1 px-2 text-xs rounded-md hover:bg-muted",
+                  "wa-chip inline-flex items-center justify-center h-7 gap-1 px-2 text-xs rounded-md hover:bg-muted",
                   selectedTagIds.length > 0
                     ? "text-primary"
                     : "text-muted-foreground hover:text-foreground"
@@ -313,7 +376,7 @@ export function ConversationList({
             <DropdownMenu>
               <DropdownMenuTrigger
                 className={cn(
-                  "inline-flex max-w-40 items-center justify-center h-7 gap-1 px-2 text-xs rounded-md hover:bg-muted",
+                  "wa-chip inline-flex max-w-40 items-center justify-center h-7 gap-1 px-2 text-xs rounded-md hover:bg-muted",
                   selectedCompany
                     ? "text-primary"
                     : "text-muted-foreground hover:text-foreground"
@@ -402,8 +465,16 @@ export function ConversationList({
           parent's overflow-hidden with no scrollbar (issue #229). */}
       <ScrollArea className="min-h-0 flex-1">
         {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <div className="space-y-1 p-2" role="status" aria-label="Loading chats">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} style={{ animationDelay: `${i * 100}ms` }} className="flex animate-pulse items-center gap-3 rounded-lg p-2">
+                <div className="h-12 w-12 shrink-0 rounded-full bg-muted" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3 w-2/5 rounded bg-muted" />
+                  <div className="h-2.5 w-4/5 rounded bg-muted/70" />
+                </div>
+              </div>
+            ))}
           </div>
         ) : filtered.length === 0 ? (
           <div className="px-4 py-12 text-center">
@@ -418,6 +489,7 @@ export function ConversationList({
                 isActive={conv.id === activeConversationId}
                 onSelect={handleSelect}
                 t={t}
+                whatsappTime={whatsappTime}
               />
             ))}
           </div>
@@ -432,6 +504,15 @@ interface ConversationItemProps {
   isActive: boolean;
   onSelect: (conversation: Conversation) => void;
   t: ReturnType<typeof useTranslations>;
+  whatsappTime: boolean;
+}
+
+// "10:42" today, "Yesterday", weekday within the week, else dd/MM/yyyy.
+function whatsappStamp(iso: string, locale: Locale) {
+  const d = new Date(iso);
+  if (isToday(d)) return format(d, "HH:mm");
+  if (isYesterday(d)) return new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(-1, "day");
+  return differenceInCalendarDays(new Date(), d) < 7 ? format(d, "EEEE", { locale }) : format(d, "dd/MM/yyyy");
 }
 
 function ConversationItem({
@@ -439,38 +520,51 @@ function ConversationItem({
   isActive,
   onSelect,
   t,
+  whatsappTime,
 }: ConversationItemProps) {
   const dateLocale = getDateLocale(useLocale());
   const contact = conversation.contact;
-  const displayName = contact?.name || contact?.phone || t("unknown");
+  // Embedded WhatsApp view: "90191 22895 (Name)" - Indian numbers without +91, grouped 5 + 5.
+  const digits = (contact?.phone ?? "").replace(/\D/g, "");
+  const local = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
+  const phoneLabel = !whatsappTime || !local
+    ? ""
+    : local.length === 10
+      ? `${local.slice(0, 5)} ${local.slice(5)}`
+      : local;
+  const personName = contact?.name && contact.name !== contact.phone ? contact.name : "";
+  const displayName = phoneLabel ? personName || phoneLabel : contact?.name || contact?.phone || t("unknown");
   const initials = displayName.charAt(0).toUpperCase();
 
   const handleClick = useCallback(() => {
     onSelect(conversation);
   }, [onSelect, conversation]);
 
-  const timeAgo = conversation.last_message_at
-    ? formatDistanceToNow(new Date(conversation.last_message_at), {
+  const timeAgo = !conversation.last_message_at
+    ? ""
+    : whatsappTime
+      ? whatsappStamp(conversation.last_message_at, dateLocale)
+      : formatDistanceToNow(new Date(conversation.last_message_at), {
         locale: dateLocale,
         addSuffix: false,
-      })
-    : "";
+      });
 
   return (
     <button
       onClick={handleClick}
       className={cn(
-        "flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/50",
-        isActive && "border-l-2 border-primary bg-muted/70"
+        "wa-item flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/50",
+        isActive && "wa-item-active border-l-2 border-primary bg-muted/70",
+        conversation.unread_count > 0 && "wa-item-unread"
       )}
     >
       {/* Avatar */}
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-medium text-foreground">
+      <div className="wa-avatar flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-medium text-foreground">
         {contact?.avatar_url ? (
           <img
             src={contact.avatar_url}
             alt={displayName}
-            className="h-10 w-10 rounded-full object-cover"
+            className="h-full w-full rounded-full object-cover"
           />
         ) : (
           initials
@@ -480,24 +574,31 @@ function ConversationItem({
       {/* Content */}
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-sm font-medium text-foreground">
-            {displayName}
+          <span className="wa-name truncate text-sm font-medium text-foreground">
+            {phoneLabel ? (
+              <>
+                <span className="wa-phone font-semibold">{phoneLabel}</span>
+                {personName && <span> ({personName})</span>}
+              </>
+            ) : (
+              displayName
+            )}
           </span>
-          <span className="shrink-0 text-[10px] text-muted-foreground">{timeAgo}</span>
+          <span className="wa-time shrink-0 text-[10px] text-muted-foreground">{timeAgo}</span>
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2">
-          <p className="truncate text-xs text-muted-foreground">
+          <p className="wa-preview truncate text-xs text-muted-foreground">
             {conversation.last_message_text || t("noMessagesYet")}
           </p>
           <div className="flex shrink-0 items-center gap-1.5">
             {conversation.unread_count > 0 && (
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+              <span className="wa-badge flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
                 {conversation.unread_count}
               </span>
             )}
             <span
               className={cn(
-                "h-2 w-2 rounded-full",
+                "wa-status-dot h-2 w-2 rounded-full",
                 STATUS_COLORS[conversation.status]
               )}
               title={conversation.status}
