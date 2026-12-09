@@ -509,7 +509,15 @@
       "send": "Enviar plantilla",
       "headerVarLabel": "Encabezado {var}",
       "bodyVarLabel": "Cuerpo {var}",
-      "urlButtonVarLabel": "Botón de URL \"{text}\": valor para {var}"
+      "urlButtonVarLabel": "Botón de URL \"{text}\": valor para {var}",
+      "tapToFill": "Toca cada espacio resaltado del mensaje y escribe su valor.",
+      "checkAndSend": "Revisa el mensaje y luego envíalo.",
+      "fieldsLeft": "{count, plural, one {Falta # espacio} other {Faltan # espacios}}",
+      "valueFor": "Valor para {var}",
+      "link": "Enlace",
+      "headerImage": "Imagen",
+      "headerVideo": "Video",
+      "headerDocument": "Documento"
     },
     "sidebar": {
       "contactInfo": "Información del contacto",

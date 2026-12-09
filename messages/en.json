@@ -509,7 +509,15 @@
       "send": "Send template",
       "headerVarLabel": "Header {var}",
       "bodyVarLabel": "Body {var}",
-      "urlButtonVarLabel": "URL button \"{text}\" — value for {var}"
+      "urlButtonVarLabel": "URL button \"{text}\" — value for {var}",
+      "tapToFill": "Tap each highlighted blank in the message and type its value.",
+      "checkAndSend": "Check the message, then send it.",
+      "fieldsLeft": "{count, plural, one {# blank left} other {# blanks left}}",
+      "valueFor": "Value for {var}",
+      "link": "Link",
+      "headerImage": "Image",
+      "headerVideo": "Video",
+      "headerDocument": "Document"
     },
     "sidebar": {
       "contactInfo": "Contact info",
