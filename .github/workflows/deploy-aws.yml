@@ -9,9 +9,12 @@ name: Deploy wacrm
 #
 # Needs these repository secrets:
 #   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY  IAM user that may read the env
-#       file, write under S3_RELEASE_PREFIX, ssm:SendCommand on the instance and
-#       the AWS-RunShellScript document, and ssm:GetCommandInvocation
-#   WACRM_EC2_INSTANCE_ID                      the EC2 instance to deploy to
+#       file, write under S3_RELEASE_PREFIX, ec2:DescribeInstances,
+#       ssm:SendCommand on the instance and the AWS-RunShellScript document,
+#       and ssm:GetCommandInvocation
+#
+# The target is the running instance with private IP INSTANCE_PRIVATE_IP; the
+# workflow looks up its instance ID, which is what SSM needs.
 #
 # The production env file lives at s3://$S3_BUCKET/$S3_ENV_PATH. The build
 # reads it (NEXT_PUBLIC_* and EMBED_ALLOWED_ORIGINS are baked in at build
@@ -45,7 +48,7 @@ jobs:
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
       AWS_REGION: ap-south-1
       AWS_DEFAULT_REGION: ap-south-1
-      INSTANCE_ID: ${{ secrets.WACRM_EC2_INSTANCE_ID }}
+      INSTANCE_PRIVATE_IP: 172.31.50.244
       S3_BUCKET: internal.upc.com
       S3_ENV_PATH: services/configs/wacrm.env.production
       S3_RELEASE_PREFIX: services/releases/wacrm
@@ -56,8 +59,18 @@ jobs:
       - name: Check inputs
         run: |
           [ -n "$TAG" ] || { echo "::error::No tag to deploy"; exit 1; }
-          [ -n "$INSTANCE_ID" ] || { echo "::error::Secret WACRM_EC2_INSTANCE_ID is not set"; exit 1; }
-          echo "Deploying $TAG to $INSTANCE_ID"
+          echo "Deploying $TAG to $INSTANCE_PRIVATE_IP"
+
+      - name: Find the instance
+        run: |
+          IDS=$(aws ec2 describe-instances \
+            --filters "Name=private-ip-address,Values=$INSTANCE_PRIVATE_IP" \
+                      "Name=instance-state-name,Values=running" \
+            --query 'Reservations[].Instances[].InstanceId' --output text)
+          set -- $IDS
+          [ "$#" -eq 1 ] || { echo "::error::Expected one running instance at $INSTANCE_PRIVATE_IP, found: ${IDS:-none}"; exit 1; }
+          echo "Instance: $1"
+          echo "INSTANCE_ID=$1" >> "$GITHUB_ENV"
 
       - name: Checkout tag
         uses: actions/checkout@v7
