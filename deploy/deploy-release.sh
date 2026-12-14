@@ -3,7 +3,7 @@
 # The workflow runs this on the EC2 host through SSM, as root:
 #
 #   ENV_S3=s3://bucket/configs/wacrm.env.production \
-#     bash deploy-release.sh s3://bucket/releases/wacrm/v0.8.2/wacrm.zip
+#     bash deploy-release.sh s3://bucket/wacrm/wacrm-v0.8.2.zip
 #
 # It downloads the zip (a Next.js standalone build: server.js + traced
 # node_modules, no npm install needed), unpacks it into a new release folder,
@@ -27,7 +27,7 @@
 #   KEEP_RELEASES  default 5
 set -euo pipefail
 
-ZIP_S3=${1:?usage: deploy-release.sh s3://bucket/path/wacrm.zip}
+ZIP_S3=${1:?usage: deploy-release.sh s3://bucket/wacrm/wacrm-<tag>.zip}
 APP_USER=${APP_USER:-ubuntu}
 BASE_DIR=${BASE_DIR:-/opt/wacrm}
 SERVICE=${SERVICE:-wacrm}

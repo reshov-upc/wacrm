@@ -9,7 +9,7 @@ name: Deploy wacrm
 #
 # Needs these repository secrets:
 #   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY  IAM user that may read the env
-#       file, write under S3_RELEASE_PREFIX, ec2:DescribeInstances,
+#       file, write under S3_RELEASE_PREFIX/, ec2:DescribeInstances,
 #       ssm:SendCommand on the instance and the AWS-RunShellScript document,
 #       and ssm:GetCommandInvocation
 #
@@ -51,7 +51,7 @@ jobs:
       INSTANCE_PRIVATE_IP: 172.31.50.244
       S3_BUCKET: internal.upc.com
       S3_ENV_PATH: services/configs/wacrm.env.production
-      S3_RELEASE_PREFIX: services/releases/wacrm
+      S3_RELEASE_PREFIX: wacrm
       TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
       NEXT_TELEMETRY_DISABLED: 1
 
@@ -109,18 +109,22 @@ jobs:
 
       - name: Upload to S3
         run: |
-          DEST="s3://$S3_BUCKET/$S3_RELEASE_PREFIX/$TAG"
-          aws s3 cp dist/wacrm.zip "$DEST/wacrm.zip" --only-show-errors
+          # s3://<bucket>/wacrm/wacrm-<tag>.zip
+          DEST="s3://$S3_BUCKET/$S3_RELEASE_PREFIX"
+          ZIP_S3="$DEST/wacrm-$TAG.zip"
+          aws s3 cp dist/wacrm.zip "$ZIP_S3" --only-show-errors
           # The deploy script ships next to the build, so the host always
           # runs the version of the script that matches the release.
-          aws s3 cp deploy/deploy-release.sh "$DEST/deploy-release.sh" --only-show-errors
-          echo "RELEASE_S3=$DEST" >> "$GITHUB_ENV"
+          aws s3 cp deploy/deploy-release.sh "$DEST/deploy-release-$TAG.sh" --only-show-errors
+          echo "ZIP_S3=$ZIP_S3" >> "$GITHUB_ENV"
+          echo "SCRIPT_S3=$DEST/deploy-release-$TAG.sh" >> "$GITHUB_ENV"
 
       - name: Deploy on EC2 (SSM)
         run: |
           # AWS-RunShellScript runs these with sh as root on the instance.
           PARAMS=$(jq -nc \
-            --arg release "$RELEASE_S3" \
+            --arg zip "$ZIP_S3" \
+            --arg script "$SCRIPT_S3" \
             --arg env "s3://$S3_BUCKET/$S3_ENV_PATH" \
             --arg region "$AWS_REGION" \
             --arg tag "$TAG" \
@@ -129,8 +133,8 @@ jobs:
               commands: [
                 "set -eu",
                 "export AWS_DEFAULT_REGION=\($region)",
-                "aws s3 cp \($release)/deploy-release.sh /tmp/wacrm-deploy-release.sh --only-show-errors",
-                "ENV_S3=\($env) RELEASE_TAG=\($tag) bash /tmp/wacrm-deploy-release.sh \($release)/wacrm.zip"
+                "aws s3 cp \($script) /tmp/wacrm-deploy-release.sh --only-show-errors",
+                "ENV_S3=\($env) RELEASE_TAG=\($tag) bash /tmp/wacrm-deploy-release.sh \($zip)"
               ]
             }')
 
