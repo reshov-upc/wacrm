@@ -753,18 +753,18 @@ function InboxPageInner() {
                             </span>
                             <ChevronDown className="size-3.5 shrink-0 opacity-60" />
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="max-h-[60vh] w-auto min-w-72 max-w-[calc(100vw-1.5rem)] p-1">
+                          <DropdownMenuContent align="end" className="max-h-[60vh] w-auto min-w-72 max-w-[calc(100vw-1.5rem)] bg-neutral-950 p-1 text-white ring-white/10">
                             <DropdownMenuRadioGroup value={agentFilter} onValueChange={(v) => setAgentFilter(v as string)}>
-                              <DropdownMenuRadioItem value="" className="min-h-11 py-2 text-sm font-medium">
+                              <DropdownMenuRadioItem value="" className="min-h-11 rounded-md border border-neutral-700 bg-neutral-800 py-2 text-sm font-semibold text-white focus:bg-neutral-700 focus:text-white focus:**:text-white">
                                 All agents
                               </DropdownMenuRadioItem>
                               {agentCounts.map(([email, { name, phone, n }]) => (
-                                <DropdownMenuRadioItem key={email} value={email} className="min-h-11 items-center py-2">
+                                <DropdownMenuRadioItem key={email} value={email} className="mt-1 min-h-11 items-center rounded-md border border-neutral-800 bg-neutral-900 py-2 text-white focus:bg-neutral-800 focus:text-white focus:**:text-white">
                                   <span className="flex min-w-0 flex-1 flex-col text-left">
-                                    <span className="truncate text-sm font-medium">{name}</span>
-                                    {phone && <span className="truncate text-xs text-muted-foreground">{formatAgentPhone(phone)}</span>}
+                                    <span className="truncate text-sm font-semibold text-white">{name}</span>
+                                    {phone && <span className="truncate text-xs text-neutral-400">{formatAgentPhone(phone)}</span>}
                                   </span>
-                                  <span className="ml-2 shrink-0 rounded-full bg-muted px-1.5 text-xs text-muted-foreground">{n}</span>
+                                  <span className="ml-2 shrink-0 rounded-full bg-neutral-700 px-1.5 text-xs font-medium text-neutral-100">{n}</span>
                                 </DropdownMenuRadioItem>
                               ))}
                             </DropdownMenuRadioGroup>
