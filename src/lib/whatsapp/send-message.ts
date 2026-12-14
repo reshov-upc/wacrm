@@ -44,7 +44,9 @@ import { resolveContactSendTarget } from '@/lib/whatsapp/wa-identity';
 import { applyPendingMessageStatuses } from '@/lib/whatsapp/message-status-sync';
 import type { MessageTemplate } from '@/types';
 import {
+  pickTemplateRow,
   resolveTemplateRow,
+  type ResolvedTemplate,
   templateBodyParams,
   templateContentText,
   templateHeaderMediaUrl,
@@ -103,8 +105,9 @@ export interface SendMessageResult {
  * Send a message in an existing conversation and persist it.
  *
  * `db` may be an RLS-scoped user client (dashboard) or the service-
- * role client (public API) — every query is filtered by `accountId`
- * either way, so tenancy holds regardless of which client is passed.
+ * role client (public API). With a known `accountId` every query is
+ * filtered by it; with a pending one (RLS client only) RLS scopes the
+ * reads and each row's account is checked before Meta is called.
  */
 /**
  * Validate the message-shape params (type, required content, caption
@@ -186,10 +189,36 @@ export function validateSendMessageParams(params: {
   }
 }
 
+export interface SendMessageOptions {
+  /**
+   * Schedules the writes that follow a successful Meta send (message
+   * row, early statuses, conversation preview, flow pause, phone fix).
+   * The dashboard route passes Next's `after` so the agent gets Meta's
+   * answer without waiting on them; the returned `messageId` is minted
+   * up front, so it is the id the row lands with. A write that fails
+   * there is only logged, since the response has gone. Omitted, the
+   * writes run inline and a failed insert surfaces as `db_error`.
+   */
+  defer?: (task: () => Promise<void>) => void;
+}
+
+interface WhatsAppConfigRow {
+  id: string;
+  account_id: string;
+  access_token: string;
+  phone_number_id: string;
+}
+
 export async function sendMessageToConversation(
   db: SupabaseClient,
-  accountId: string,
-  params: SendMessageParams
+  /**
+   * The caller's account. A promise lets the caller start its own
+   * account + role lookup and have it run alongside the send's lookups
+   * (see the batch below); `db` must then be the caller's RLS client.
+   */
+  accountId: string | Promise<string>,
+  params: SendMessageParams,
+  options: SendMessageOptions = {}
 ): Promise<SendMessageResult> {
   const {
     conversationId,
@@ -224,15 +253,99 @@ export async function sendMessageToConversation(
 
   const isMediaKind = (MEDIA_KINDS as readonly string[]).includes(messageType);
 
-  // Conversation + contact, account-scoped.
-  const { data: conversation, error: convError } = await db
-    .from('conversations')
-    .select('*, contact:contacts(*)')
-    .eq('id', conversationId)
-    .eq('account_id', accountId)
-    .single();
+  // The account is either known (the public API, on the service-role
+  // client, where every query must filter on it) or still loading: the
+  // dashboard route starts the caller's profile + role lookup without
+  // waiting, so it runs in this same round trip. Then the lookups go out
+  // without the account filter, scoped by the user client's RLS
+  // (is_account_member), and every row is checked against the account
+  // once it lands. Either way all of it settles before Meta is called,
+  // and a role refusal rejects this batch before anything is sent.
+  const knownAccountId = typeof accountId === 'string' ? accountId : null;
 
-  if (convError || !conversation) {
+  // Every lookup the send needs is independent of the others, so they
+  // go out as one parallel batch instead of one round trip after
+  // another. Results are still checked in the original order below, so
+  // a request that fails several checks gets the same error as before.
+  const [
+    resolvedAccountId,
+    { data: conversation, error: convError },
+    pickConfig,
+    pickTemplate,
+    parentLookup,
+  ] = await Promise.all([
+    accountId,
+    // Conversation + contact.
+    (async () => {
+      const query = db
+        .from('conversations')
+        .select('*, contact:contacts(*)')
+        .eq('id', conversationId);
+      return knownAccountId
+        ? query.eq('account_id', knownAccountId).single()
+        : query.single();
+    })(),
+    // WhatsApp config. Resolves to a picker that takes the account id.
+    (async (): Promise<(account: string) => WhatsAppConfigRow | null> => {
+      if (knownAccountId) {
+        const { data, error } = await db
+          .from('whatsapp_config')
+          .select('*')
+          .eq('account_id', knownAccountId)
+          .single();
+        return () => (error || !data ? null : (data as WhatsAppConfigRow));
+      }
+      const { data, error } = await db.from('whatsapp_config').select('*');
+      const rows = (error || !Array.isArray(data) ? [] : data) as WhatsAppConfigRow[];
+      return (account) => rows.find((r) => r.account_id === account) ?? null;
+    })(),
+    // Template row — needed for the send-builder's header + button
+    // components AND for the body we persist. The lookup tolerates the
+    // en / en_US split so a caller that omits the language still
+    // resolves a row (see resolveTemplateRow).
+    messageType === 'template' && templateName
+      ? (async (): Promise<(account: string) => ResolvedTemplate> => {
+          if (knownAccountId) {
+            const resolved = await resolveTemplateRow(
+              db,
+              knownAccountId,
+              templateName,
+              templateLanguage
+            );
+            return () => resolved;
+          }
+          const { data } = await db
+            .from('message_templates')
+            .select('*')
+            .eq('name', templateName);
+          const rows = (Array.isArray(data) ? data : []) as {
+            account_id?: string;
+          }[];
+          return (account) =>
+            pickTemplateRow(
+              rows.filter((r) => r.account_id === account),
+              templateLanguage
+            );
+        })()
+      : Promise.resolve(null),
+    // Reply target. It must belong to this same conversation, otherwise
+    // a caller could quote messages they can't see by guessing UUIDs.
+    replyToMessageId
+      ? (async () =>
+          db
+            .from('messages')
+            .select('message_id, conversation_id')
+            .eq('id', replyToMessageId)
+            .eq('conversation_id', conversationId)
+            .maybeSingle())()
+      : Promise.resolve(null),
+  ]);
+
+  if (
+    convError ||
+    !conversation ||
+    (!knownAccountId && conversation.account_id !== resolvedAccountId)
+  ) {
     throw new SendMessageError('not_found', 'Conversation not found', 404);
   }
 
@@ -258,14 +371,8 @@ export async function sendMessageToConversation(
   const hasValidPhone = resolvedTarget.isPhone;
   const sanitizedPhone = hasValidPhone ? sendTarget : '';
 
-  // WhatsApp config, account-scoped.
-  const { data: config, error: configError } = await db
-    .from('whatsapp_config')
-    .select('*')
-    .eq('account_id', accountId)
-    .single();
-
-  if (configError || !config) {
+  const config = pickConfig(resolvedAccountId);
+  if (!config) {
     throw new SendMessageError(
       'whatsapp_not_configured',
       'WhatsApp not configured. Please set up your WhatsApp integration first.',
@@ -291,19 +398,11 @@ export async function sendMessageToConversation(
       });
   }
 
-  // Resolve the reply target to its Meta message_id. The parent must
-  // belong to this same conversation — otherwise a caller could quote
-  // messages they can't see by guessing UUIDs.
+  // Resolve the reply target to its Meta message_id.
   let contextMessageId: string | undefined;
   if (replyToMessageId) {
-    const { data: parent, error: parentError } = await db
-      .from('messages')
-      .select('message_id, conversation_id')
-      .eq('id', replyToMessageId)
-      .eq('conversation_id', conversationId)
-      .maybeSingle();
-
-    if (parentError || !parent) {
+    const parent = parentLookup?.data;
+    if (parentLookup?.error || !parent) {
       throw new SendMessageError(
         'bad_request',
         'reply_to_message_id not found in this conversation',
@@ -319,19 +418,10 @@ export async function sendMessageToConversation(
     }
   }
 
-  // Template row — needed for the send-builder's header + button
-  // components AND for the body we persist. The lookup tolerates the
-  // en / en_US split so a caller that omits the language still resolves
-  // a row (see resolveTemplateRow).
   let templateRow: MessageTemplate | null = null;
   let sendLanguage = templateLanguage || 'en_US';
-  if (messageType === 'template' && templateName) {
-    const resolved = await resolveTemplateRow(
-      db,
-      accountId,
-      templateName,
-      templateLanguage
-    );
+  if (pickTemplate) {
+    const resolved = pickTemplate(resolvedAccountId);
     if (resolved.malformed) {
       throw new SendMessageError(
         'template_malformed',
@@ -446,15 +536,10 @@ export async function sendMessageToConversation(
     throw new SendMessageError('meta_error', `Meta API error: ${message}`, 502);
   }
 
-  if (hasValidPhone && workingPhone !== sanitizedPhone) {
-    console.log(
-      `[send-message] Auto-corrected contact phone: ${sanitizedPhone} → ${workingPhone}`
-    );
-    await db
-      .from('contacts')
-      .update({ phone: workingPhone })
-      .eq('id', contact.id);
-  }
+  // Meta has the message. Everything below only records it, so it can
+  // run after the response (see `SendMessageOptions.defer`). The row id
+  // is minted here so the caller gets it before the insert has run.
+  const messageId = crypto.randomUUID();
 
   // Persist the sent message. Field names MUST match the messages
   // schema (see 001_initial_schema.sql).
@@ -477,9 +562,24 @@ export async function sendMessageToConversation(
           )
         : (contentText ?? null);
 
-  const { data: messageRecord, error: msgError } = await db
-    .from('messages')
-    .insert({
+  const lastMessageText =
+    messageType === 'interactive'
+      ? interactivePayloadPreviewText(interactivePayload!)
+      : persistedText || `[${messageType}]`;
+
+  const persist = async (): Promise<void> => {
+    if (hasValidPhone && workingPhone !== sanitizedPhone) {
+      console.log(
+        `[send-message] Auto-corrected contact phone: ${sanitizedPhone} → ${workingPhone}`
+      );
+      await db
+        .from('contacts')
+        .update({ phone: workingPhone })
+        .eq('id', contact.id);
+    }
+
+    const { error: msgError } = await db.from('messages').insert({
+      id: messageId,
       conversation_id: conversationId,
       sender_type: 'agent',
       sender_id: senderId ?? null,
@@ -495,57 +595,73 @@ export async function sendMessageToConversation(
       message_id: waMessageId,
       status: 'sent',
       reply_to_message_id: replyToMessageId || null,
-    })
-    .select()
-    .single();
+    });
 
-  if (msgError) {
-    console.error('[send-message] error inserting sent message:', msgError);
-    throw new SendMessageError(
-      'db_error',
-      `Message sent to Meta but failed to save to DB: ${msgError.message}`,
-      500
-    );
-  }
-
-  await applyPendingMessageStatuses(supabaseAdmin(), accountId, waMessageId);
-
-  const lastMessageText =
-    messageType === 'interactive'
-      ? interactivePayloadPreviewText(interactivePayload!)
-      : persistedText || `[${messageType}]`;
-
-  await db
-    .from('conversations')
-    .update({
-      last_message_text: lastMessageText,
-      last_message_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', conversationId);
-
-  // Pause any active Flow run for this contact — the agent stepping in
-  // is the strongest "yield, human is here" signal. Best-effort.
-  try {
-    const { error: pauseErr } = await supabaseAdmin()
-      .from('flow_runs')
-      .update({
-        status: 'paused_by_agent',
-        ended_at: new Date().toISOString(),
-        end_reason: 'agent_replied',
-      })
-      .eq('account_id', accountId)
-      .eq('contact_id', contact.id)
-      .eq('status', 'active');
-    if (pauseErr) {
-      console.error('[flows] pause-on-agent-send failed:', pauseErr.message);
+    if (msgError) {
+      console.error('[send-message] error inserting sent message:', msgError);
+      throw new SendMessageError(
+        'db_error',
+        `Message sent to Meta but failed to save to DB: ${msgError.message}`,
+        500
+      );
     }
-  } catch (err) {
-    console.error(
-      '[flows] pause-on-agent-send threw:',
-      err instanceof Error ? err.message : err
+
+    await applyPendingMessageStatuses(
+      supabaseAdmin(),
+      resolvedAccountId,
+      waMessageId
     );
+
+    await db
+      .from('conversations')
+      .update({
+        last_message_text: lastMessageText,
+        last_message_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', conversationId);
+
+    // Pause any active Flow run for this contact — the agent stepping in
+    // is the strongest "yield, human is here" signal. Best-effort.
+    try {
+      const { error: pauseErr } = await supabaseAdmin()
+        .from('flow_runs')
+        .update({
+          status: 'paused_by_agent',
+          ended_at: new Date().toISOString(),
+          end_reason: 'agent_replied',
+        })
+        .eq('account_id', resolvedAccountId)
+        .eq('contact_id', contact.id)
+        .eq('status', 'active');
+      if (pauseErr) {
+        console.error('[flows] pause-on-agent-send failed:', pauseErr.message);
+      }
+    } catch (err) {
+      console.error(
+        '[flows] pause-on-agent-send threw:',
+        err instanceof Error ? err.message : err
+      );
+    }
+  };
+
+  if (options.defer) {
+    options.defer(async () => {
+      try {
+        await persist();
+      } catch (err) {
+        // The response already told the caller it was sent, and it was:
+        // only our record of it is missing. Log loudly with the wamid so
+        // the row can be traced and restored.
+        console.error(
+          `[send-message] deferred persist failed for wamid ${waMessageId}:`,
+          err instanceof Error ? err.message : err
+        );
+      }
+    });
+  } else {
+    await persist();
   }
 
-  return { messageId: messageRecord.id, whatsappMessageId: waMessageId };
+  return { messageId, whatsappMessageId: waMessageId };
 }

@@ -1,7 +1,11 @@
 import { withTenant } from '@/lib/tenant/context'
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { requireRole, toErrorResponse } from '@/lib/auth/account'
+import {
+  getVerifiedUser,
+  loadMembership,
+  toErrorResponse,
+} from '@/lib/auth/account'
 import {
   checkRateLimit,
   rateLimitResponse,
@@ -36,8 +40,12 @@ async function POSTHandler(request: Request) {
     // the send core calls Meta BEFORE it persists, so a viewer's request
     // still delivered a real WhatsApp message to the customer and merely
     // failed to record it (surfacing as "sent to Meta but failed to save
-    // to DB"). RLS can't un-send that, so the role check belongs here.
-    const { supabase, accountId, userId } = await requireRole('agent')
+    // to DB"). RLS can't un-send that, so the role check must settle
+    // before Meta is called. It still does, but it no longer runs first:
+    // the token is checked locally here, and the profile + role lookup
+    // (below) runs alongside the send's own lookups instead of before
+    // them. The account row itself isn't needed to send, so it is skipped.
+    const { supabase, userId } = await getVerifiedUser()
 
     // Per-user rate limit. Bucket key is scoped to this route so
     // `/broadcast` has an independent budget.
@@ -93,28 +101,30 @@ async function POSTHandler(request: Request) {
       throw err
     }
 
-    // Resolve the target conversation. With `conversation_id` we load the
-    // existing thread; with `contact_id` we find-or-create one for the
-    // contact so a business-initiated template send (Contact detail view)
-    // reuses the shared send core below.
+    // Start the caller's account + role lookup ('agent' or above) without
+    // waiting for it. Every path below awaits it before anything reaches
+    // Meta; the empty catch only keeps an early return from leaving a
+    // refusal unhandled.
+    const membership = loadMembership(supabase, userId, 'agent')
+    membership.catch(() => {})
+
+    // Resolve the target conversation. A `conversation_id` goes straight
+    // to the send core with the pending account: the core runs the role
+    // lookup in the same round trip as its own lookups and checks every
+    // row against the account before calling Meta. With `contact_id` we
+    // need the account first to find-or-create the conversation, so that
+    // path waits for it, then reuses the shared send core below.
     let conversationId: string | null = null
+    let account: string | Promise<string>
 
     if (conversationIdInput) {
-      const { data, error: convError } = await supabase
-        .from('conversations')
-        .select('id')
-        .eq('id', conversationIdInput)
-        .eq('account_id', accountId)
-        .single()
-
-      if (convError || !data) {
-        return NextResponse.json(
-          { error: t('common.conversationNotFound') },
-          { status: 404 }
-        )
-      }
-      conversationId = data.id
+      conversationId = conversationIdInput
+      account = membership.then((m) => m.accountId)
+      account.catch(() => {})
     } else {
+      const { accountId } = await membership
+      account = accountId
+
       // contact_id path: verify the contact is in this account first so a
       // caller can't open a conversation against someone else's contact.
       const { data: contactRow, error: contactErr } = await supabase
@@ -157,8 +167,12 @@ async function POSTHandler(request: Request) {
     // phone-variant retry, persists, pauses active flow runs). Its
     // `SendMessageError` carries a machine code + HTTP status; the
     // dashboard maps it to the internal `{ error }` shape.
+    //
+    // `defer: after` answers as soon as Meta accepts the message: saving
+    // the row, the conversation preview and the flow pause run once the
+    // response is out, so the agent doesn't wait on those round trips.
     try {
-      const result = await sendMessageToConversation(supabase, accountId, {
+      const result = await sendMessageToConversation(supabase, account, {
         conversationId,
         messageType: message_type,
         contentText: content_text,
@@ -171,7 +185,7 @@ async function POSTHandler(request: Request) {
         interactivePayload: interactive_payload,
         replyToMessageId: reply_to_message_id,
         senderId: userId,
-      })
+      }, { defer: after })
 
       return NextResponse.json({
         success: true,
@@ -180,10 +194,11 @@ async function POSTHandler(request: Request) {
       })
     } catch (err) {
       if (err instanceof SendMessageError) {
-        return NextResponse.json(
-          { error: err.message },
-          { status: err.status }
-        )
+        const message =
+          err.code === 'not_found'
+            ? t('common.conversationNotFound')
+            : err.message
+        return NextResponse.json({ error: message }, { status: err.status })
       }
       throw err
     }

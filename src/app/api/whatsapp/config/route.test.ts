@@ -62,6 +62,12 @@ function makeSupabaseMock() {
 
   return {
     auth: {
+      getClaims: vi.fn(async () =>
+        signedIn
+          ? { data: { claims: { sub: 'user-1' } }, error: null }
+          : { data: null, error: { message: 'no session' } },
+      ),
+      // GET still reads the user with getUser().
       getUser: vi.fn(async () =>
         signedIn
           ? { data: { user: { id: 'user-1' } }, error: null }

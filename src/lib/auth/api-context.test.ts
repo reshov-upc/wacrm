@@ -19,6 +19,18 @@ vi.mock("@/lib/api-keys/store", () => ({
   touchLastUsed: (id: string) => touchLastUsed(id),
 }));
 
+// requireApiKey keeps active keys warm in a HotCache; these tests drive
+// the store directly, so every call must miss it.
+vi.mock("@/lib/api/v1/hot-cache", () => ({
+  HotCache: class {
+    get() {
+      return undefined;
+    }
+    set() {}
+    delete() {}
+  },
+}));
+
 // Import AFTER the mocks are registered.
 const { requireApiKey } = await import("./api-context");
 

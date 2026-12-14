@@ -20,7 +20,7 @@ export async function middleware(request: NextRequest) {
           return request.cookies.getAll()
         },
         setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) => request.cookies.set(name, value))
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
           supabaseResponse = NextResponse.next({ request })
           cookiesToSet.forEach(({ name, value, options }) =>
             supabaseResponse.cookies.set(name, value, embedAttributes ? { ...options, ...embedAttributes } : options)
@@ -30,9 +30,19 @@ export async function middleware(request: NextRequest) {
     }
   )
 
-  const { data: { user } } = await supabase.auth.getUser()
+  // getClaims() verifies the access token locally against the project's
+  // cached signing keys instead of asking Supabase Auth on every request,
+  // as getUser() did (a round trip in front of every page and API call).
+  // A project still on a symmetric (HS256) secret falls back to that same
+  // round trip. Only the id and app_metadata are read below, and both are
+  // in the token.
+  const { data: claimsData } = await supabase.auth.getClaims()
+  const claims = claimsData?.claims
+  const user = claims?.sub
+    ? { id: claims.sub, app_metadata: claims.app_metadata as Record<string, unknown> | undefined }
+    : null
 
-  // getUser() transparently refreshes an expired access token, which
+  // getClaims(), like getUser() before it, transparently refreshes an expired access token, which
   // ROTATES the refresh token and writes the new cookies onto
   // `supabaseResponse` via setAll() above. Any response we return in
   // place of `supabaseResponse` (every redirect / JSON branch below)
