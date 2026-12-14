@@ -128,8 +128,8 @@ function makeSupabaseMock() {
 
   return {
     auth: {
-      getUser: vi.fn(async () => ({
-        data: { user: { id: 'user-1' } },
+      getClaims: vi.fn(async () => ({
+        data: { claims: { sub: 'user-1' } },
         error: null,
       })),
     },
@@ -156,6 +156,21 @@ vi.mock('@/lib/flows/admin-client', () => ({
   }),
 }))
 
+// The route answers once Meta accepts and hands the DB writes to
+// `after()`. Queue those callbacks so a test can tell what happened
+// before the response from what ran after it.
+const afterQueue: Array<() => unknown> = []
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  after: (task: () => unknown) => {
+    afterQueue.push(task)
+  },
+}))
+
+async function runAfterQueue() {
+  while (afterQueue.length) await afterQueue.shift()!()
+}
+
 vi.mock('@/lib/whatsapp/encryption', () => ({
   decrypt: vi.fn(() => 'plaintext-token'),
   encrypt: vi.fn(() => 'enc-token'),
@@ -173,7 +188,14 @@ vi.mock('@/lib/whatsapp/meta-api', () => ({
 
 import { POST } from './route'
 
-function postContactTemplate(overrides: Record<string, unknown> = {}) {
+// Sends, then runs the deferred writes, as the server would.
+async function postContactTemplate(overrides: Record<string, unknown> = {}) {
+  const res = await postContactTemplateNoFlush(overrides)
+  await runAfterQueue()
+  return res
+}
+
+function postContactTemplateNoFlush(overrides: Record<string, unknown> = {}) {
   return POST(
     new Request('http://localhost/api/whatsapp/send', {
       method: 'POST',
@@ -274,6 +296,22 @@ describe('POST /api/whatsapp/send — contact_id template path', () => {
     expect(messageInserts[0]).toMatchObject({ conversation_id: 'conv-raced' })
   })
 
+  it('answers with the message id before the row is written, and the row lands with that id', async () => {
+    afterQueue.length = 0
+    const res = await postContactTemplateNoFlush()
+    const json = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(json.whatsapp_message_id).toBe('wamid-1')
+    expect(typeof json.message_id).toBe('string')
+    // Nothing persisted yet: the agent didn't wait on it.
+    expect(messageInserts).toHaveLength(0)
+
+    await runAfterQueue()
+    expect(messageInserts).toHaveLength(1)
+    expect(messageInserts[0].id).toBe(json.message_id)
+  })
+
   it('404s when the contact is not in the caller account', async () => {
     contactRow = null
 
@@ -283,6 +321,23 @@ describe('POST /api/whatsapp/send — contact_id template path', () => {
     expect(res.status).toBe(404)
     expect(json.error).toMatch(/contact not found/i)
     expect(sendTemplateMessage).not.toHaveBeenCalled()
+  })
+
+  it('404s an unknown conversation_id without reaching Meta', async () => {
+    // The route no longer pre-checks the conversation; the send core's
+    // account-scoped load has to refuse it before any outbound call.
+    existingConversation = null
+
+    const res = await postContactTemplate({
+      contact_id: undefined,
+      conversation_id: 'conv-other-account',
+    })
+    const json = await res.json()
+
+    expect(res.status).toBe(404)
+    expect(json.error).toMatch(/conversation not found/i)
+    expect(sendTemplateMessage).not.toHaveBeenCalled()
+    expect(messageInserts).toHaveLength(0)
   })
 
   it('400s when neither conversation_id nor contact_id is provided', async () => {

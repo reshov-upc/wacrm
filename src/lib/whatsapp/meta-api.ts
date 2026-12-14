@@ -602,6 +602,38 @@ export async function sendTemplateMessage(
   return { messageId: data.messages[0].id }
 }
 
+/**
+ * Send a template whose Meta `template` object the caller already
+ * built (name, language, components), forwarded unchanged. Meta is the
+ * validator: a malformed object comes back as its error. Used by the
+ * bulk pass-through endpoint, where the integrator owns the payload.
+ */
+export async function sendRawTemplateMessage(args: {
+  phoneNumberId: string
+  accessToken: string
+  to: string
+  template: Record<string, unknown>
+}): Promise<MetaSendResult> {
+  const response = await fetch(`${META_API_BASE}/${args.phoneNumberId}/messages`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${args.accessToken}`,
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      ...recipientFields(args.to),
+      type: 'template',
+      template: args.template,
+    }),
+  })
+  if (!response.ok) {
+    await throwMetaError(response, `Meta API error: ${response.status}`)
+  }
+  const data = await response.json()
+  return { messageId: data.messages[0].id }
+}
+
 // ============================================================
 // Resumable Upload (media handles for template headers)
 // ============================================================

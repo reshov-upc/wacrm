@@ -103,6 +103,18 @@ export async function resolveTemplateRow(
     .eq('account_id', accountId)
     .eq('name', templateName);
 
+  return pickTemplateRow(data, requestedLanguage);
+}
+
+/**
+ * The picking half of `resolveTemplateRow`, for a caller that already
+ * fetched the rows for one template name in one account (the send path
+ * loads them in the same round trip as its other lookups).
+ */
+export function pickTemplateRow(
+  data: unknown,
+  requestedLanguage?: string | null
+): ResolvedTemplate {
   // Sorted here rather than with `.order()` so the only query-builder
   // surface this helper depends on is select + eq — the same shape the
   // callers' existing fakes implement.

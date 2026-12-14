@@ -530,3 +530,32 @@ describe('sendMessageToConversation — statuses that beat the insert', () => {
     );
   });
 });
+
+describe('sendMessageToConversation — deferred writes', () => {
+  it('returns once Meta accepts and leaves the writes to the scheduled task', async () => {
+    const captured: CapturedWrites = {};
+    const tasks: Array<() => Promise<void>> = [];
+
+    const result = await sendMessageToConversation(
+      sendPathDb([TEMPLATE_ROW], captured),
+      'acct-1',
+      {
+        conversationId: 'cv-1',
+        messageType: 'template',
+        templateName: 'order_update',
+        templateParams: ['A123', 'Friday'],
+      },
+      { defer: (task) => tasks.push(task) }
+    );
+
+    expect(result.whatsappMessageId).toBe('wamid.1');
+    expect(captured.message).toBeUndefined();
+    expect(tasks).toHaveLength(1);
+
+    await tasks[0]();
+    expect(captured.message?.id).toBe(result.messageId);
+    expect(captured.conversation?.last_message_text).toBe(
+      'Your order A123 ships on Friday'
+    );
+  });
+});
