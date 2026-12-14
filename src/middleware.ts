@@ -101,7 +101,12 @@ export async function middleware(request: NextRequest) {
   const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/pipelines', '/broadcasts', '/automations', '/flows', '/agents', '/notifications', '/settings', '/embed/chat', '/embed/inbox', '/embed/analytics']
   if (!user && protectedPaths.some(path => request.nextUrl.pathname.startsWith(path))) {
     const url = request.nextUrl.clone()
-    url.pathname = '/login'
+    // A frame in the admin app has no password to type: its session came from /embed/start
+    // (EMBED_COOKIE marks that) and died (a refresh token used up elsewhere). /embed/expired
+    // tells the admin app to load the frame again with a fresh link, instead of leaving the
+    // agent on a login page they cannot use.
+    url.pathname = request.cookies.has(EMBED_COOKIE) && path.startsWith('/embed/') ? '/embed/expired' : '/login'
+    url.search = ''
     return withRefreshedCookies(NextResponse.redirect(url))
   }
 

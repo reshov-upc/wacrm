@@ -186,7 +186,7 @@ export function TemplatePicker({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden border-border bg-popover p-0 sm:max-w-3xl">
+      <DialogContent className="dark flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden border-border bg-popover p-0 sm:max-w-3xl">
         <DialogHeader className="border-b border-border px-4 pt-4 pb-3 pr-10">
           <DialogTitle className="flex min-w-0 items-center gap-2 text-popover-foreground">
             <LayoutTemplate className="h-4 w-4 shrink-0 text-primary" />
@@ -265,43 +265,33 @@ export function TemplatePicker({
           )}
         </div>
 
+        {selected && (
         <DialogFooter className="m-0 flex-row items-center gap-2 border-t border-border px-4 py-3 sm:justify-between">
-          {selected ? (
-            <>
-              <Button
-                variant="outline"
-                onClick={resetSelection}
-                className="border-border text-popover-foreground hover:bg-muted"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                {t("back")}
-              </Button>
-              <div className="ml-auto flex items-center gap-3">
-                {missing > 0 && (
-                  <span className="text-xs text-muted-foreground">
-                    {t("fieldsLeft", { count: missing })}
-                  </span>
-                )}
-                <Button
-                  disabled={!canConfirm}
-                  onClick={confirm}
-                  className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-                >
-                  <Send className="h-4 w-4" />
-                  {t("send")}
-                </Button>
-              </div>
-            </>
-          ) : (
+          <Button
+            variant="outline"
+            onClick={resetSelection}
+            className="border-border text-popover-foreground hover:bg-muted"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            {t("back")}
+          </Button>
+          <div className="ml-auto flex items-center gap-3">
+            {missing > 0 && (
+              <span className="text-xs text-muted-foreground">
+                {t("fieldsLeft", { count: missing })}
+              </span>
+            )}
             <Button
-              variant="outline"
-              onClick={() => handleOpenChange(false)}
-              className="ml-auto border-border text-popover-foreground hover:bg-muted"
+              disabled={!canConfirm}
+              onClick={confirm}
+              className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
-              {t("cancel")}
+              <Send className="h-4 w-4" />
+              {t("send")}
             </Button>
-          )}
+          </div>
         </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );

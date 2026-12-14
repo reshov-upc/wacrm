@@ -113,6 +113,12 @@ interface MessageThreadProps {
    */
   resyncToken?: number;
   /**
+   * Keep showing the messages already passed in (even none: "No messages
+   * yet") while the thread fetches its own, instead of the loading spinner.
+   * The embedded chat sets it when it draws a chat from what it already read.
+   */
+  keepMessagesWhileLoading?: boolean;
+  /**
    * Fired by the manual-refresh button in the thread header. The parent
    * typically bumps the same `resyncToken` it controls — this gives the
    * user a way to force a refetch when they suspect realtime missed an
@@ -170,7 +176,7 @@ const STATUS_OPTIONS: { label: string; value: ConversationStatus; color: string 
  * Defined once at module scope so the two render paths can't drift —
  * if we ever switch the asset, both spots update together.
  */
-const DOODLE_BG_CLASSES =
+export const DOODLE_BG_CLASSES =
   "bg-background bg-[url('/inbox-doodle.svg')] bg-repeat";
 
 export function MessageThread({
@@ -185,6 +191,7 @@ export function MessageThread({
   onAssignChange,
   onBack,
   resyncToken = 0,
+  keepMessagesWhileLoading = false,
   onRefresh,
   contactPanelOpen,
   onToggleContactPanel,
@@ -1196,7 +1203,7 @@ export function MessageThread({
 
       {/* Messages Area */}
       <div ref={scrollRef} className="wa-scroll flex-1 overflow-y-auto px-4 py-4">
-        {loading ? (
+        {loading && !keepMessagesWhileLoading ? (
           <div className="flex items-center justify-center py-12">
             <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
           </div>

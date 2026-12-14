@@ -23,6 +23,13 @@ import { AppVersion } from "@/components/layout/app-version";
 import { ChevronDown, Users, WifiOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   applyMessageUpdate,
   applyRealtimeInsert,
   mergeFetchedPage,
@@ -731,35 +738,38 @@ function InboxPageInner() {
                       {accountPhone && <span className="wa-list-phone">{accountPhone}</span>}
                     </div>
                     {ownerMap && (
-                      // The pill shows only the chosen agent's name; the native picker (full "Name · phone · count"
-                      // list) sits invisibly on top of it.
                       <div className="absolute bottom-1 right-3 max-w-[58%]">
-                        <div
-                          className={cn(
-                            "relative flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium",
-                            agentFilter ? "border-primary bg-primary/10 text-primary" : "border-border bg-background text-foreground",
-                          )}
-                        >
-                          <Users className="size-3.5 shrink-0" />
-                          <span className="min-w-0 truncate">
-                            {agentFilter ? (agentCounts.find(([email]) => email === agentFilter)?.[1].name ?? agentFilter) : "All agents"}
-                          </span>
-                          <ChevronDown className="size-3.5 shrink-0 opacity-60" />
-                          <select
-                            value={agentFilter}
-                            onChange={(e) => setAgentFilter(e.target.value)}
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
                             aria-label="Filter by agent"
-                            className="absolute inset-0 size-full cursor-pointer opacity-0"
+                            className={cn(
+                              "flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium",
+                              agentFilter ? "border-primary bg-primary/10 text-primary" : "border-border bg-background text-foreground",
+                            )}
                           >
-                            <option value="">All agents</option>
-                            {agentCounts.map(([email, { name, phone, n }]) => (
-                              <option key={email} value={email}>
-                                {name}
-                                {phone ? ` · ${formatAgentPhone(phone)}` : ""} · {n}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                            <Users className="size-3.5 shrink-0" />
+                            <span className="min-w-0 truncate">
+                              {agentFilter ? (agentCounts.find(([email]) => email === agentFilter)?.[1].name ?? agentFilter) : "All agents"}
+                            </span>
+                            <ChevronDown className="size-3.5 shrink-0 opacity-60" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="max-h-[60vh] w-auto min-w-72 max-w-[calc(100vw-1.5rem)] p-1">
+                            <DropdownMenuRadioGroup value={agentFilter} onValueChange={(v) => setAgentFilter(v as string)}>
+                              <DropdownMenuRadioItem value="" className="min-h-11 rounded-md py-2 text-sm font-semibold text-foreground">
+                                All agents
+                              </DropdownMenuRadioItem>
+                              {agentCounts.map(([email, { name, phone, n }]) => (
+                                <DropdownMenuRadioItem key={email} value={email} className="min-h-11 items-center rounded-md py-2 text-foreground">
+                                  <span className="flex min-w-0 flex-1 flex-col text-left">
+                                    <span className="truncate text-sm font-semibold text-foreground">{name}</span>
+                                    {phone && <span className="truncate text-xs text-muted-foreground">{formatAgentPhone(phone)}</span>}
+                                  </span>
+                                  <span className="ml-2 shrink-0 rounded-full bg-muted px-1.5 text-xs font-medium text-muted-foreground">{n}</span>
+                                </DropdownMenuRadioItem>
+                              ))}
+                            </DropdownMenuRadioGroup>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
                     )}
                   </div>

@@ -73,17 +73,17 @@ export async function GET(request: NextRequest) {
   // `view=analytics` opens the account's analytics instead, and ignores any phone.
   const view = request.nextUrl.searchParams.get('view')
   const analytics = view === 'analytics'
-  const inInbox = !claims.phone || view === 'inbox'
+  // `view=chat` without a phone opens an empty chat page: the admin app loads its chat frame
+  // in the background that way and opens chats in it later with wacrm-embed:open.
+  const inInbox = view === 'inbox' || (!claims.phone && view !== 'chat')
   const target = new URL(analytics ? '/embed/analytics' : inInbox ? '/embed/inbox' : '/embed/chat', request.nextUrl.origin)
   const phone = analytics ? undefined : claims.phone
   const resolveChat = async (): Promise<NextResponse | null> => {
     if (!phone) return null
     try {
-      const conversationId = await knownChats.getOrLoad(`${tenant.schema}:${accountId}:${phone}`, async () => {
-        const id = await resolveEmbedConversationId(admin, accountId, phone, claims.contactName)
-        if (!id) throw new Error('no conversation')
-        return id
-      })
+      const conversationId = await knownChats.getOrLoad(`${tenant.schema}:${accountId}:${phone}`, () =>
+        resolveEmbedConversationId(admin, accountId, phone, claims.contactName),
+      )
       target.searchParams.set('c', conversationId)
       return null
     } catch (err) {

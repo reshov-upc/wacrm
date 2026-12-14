@@ -191,3 +191,38 @@ describe("middleware — gateway agents stay inside the embedded inbox", () => {
     }
   });
 });
+
+describe("middleware — a frame of the admin app whose session died", () => {
+  it("sends an embed page to /embed/expired, not /login, when the frame has the embed cookie", async () => {
+    mockUser = null;
+    const res = await middleware(
+      new NextRequest("https://app.test/embed/chat?c=abc", { headers: { cookie: "wacrm-embed=1" } }),
+    );
+    expect(res.status).toBe(307);
+    const location = new URL(res.headers.get("location")!);
+    expect(location.pathname).toBe("/embed/expired");
+    expect(location.search).toBe("");
+  });
+
+  it("still sends a plain browser (no embed cookie) to /login", async () => {
+    mockUser = null;
+    const res = await middleware(new NextRequest("https://app.test/embed/chat"));
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
+  });
+
+  it("does not loop: /embed/expired itself is reachable without a session", async () => {
+    mockUser = null;
+    const res = await middleware(
+      new NextRequest("https://app.test/embed/expired", { headers: { cookie: "wacrm-embed=1" } }),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it("keeps the dashboard on /login even with the embed cookie", async () => {
+    mockUser = null;
+    const res = await middleware(
+      new NextRequest("https://app.test/dashboard", { headers: { cookie: "wacrm-embed=1" } }),
+    );
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
+  });
+});

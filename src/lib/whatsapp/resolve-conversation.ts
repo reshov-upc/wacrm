@@ -57,13 +57,18 @@ export async function resolveConversationByPhone(
     );
   }
 
-  // Fail fast (and create nothing) when the account has no WhatsApp
-  // connected — the same error the send would raise anyway.
-  const { data: config } = await db
-    .from('whatsapp_config')
-    .select('id')
-    .eq('account_id', accountId)
-    .maybeSingle();
+  // The WhatsApp config check and the contact lookup don't depend on each
+  // other: run them together (each is a database round trip). Nothing is
+  // created before the config check below, so an account with no WhatsApp
+  // connected still fails fast and creates nothing.
+  const [{ data: config }, existing] = await Promise.all([
+    db
+      .from('whatsapp_config')
+      .select('id, user_id')
+      .eq('account_id', accountId)
+      .maybeSingle(),
+    findExistingContact(db, accountId, sanitized),
+  ]);
   if (!config) {
     throw new SendMessageError(
       'whatsapp_not_configured',
@@ -73,14 +78,16 @@ export async function resolveConversationByPhone(
   }
 
   // Audit user for created rows = the single account-wide default used
-  // by every public-API write (see resolveAuditUserId), so a contact
-  // created here is attributed identically to one created via
-  // POST /api/v1/contacts. resolveAuditUserId throws ContactError only
-  // if the owner can't be resolved — remap it to the send error family
-  // the callers already handle.
+  // by every public-API write (see resolveAuditUserId): the WhatsApp config
+  // owner, read from the row above. Only a config without an owner falls
+  // back to resolveAuditUserId (the account owner), which throws ContactError
+  // if that can't be resolved either — remap it to the send error family the
+  // callers already handle.
   let ownerUserId: string;
   try {
-    ownerUserId = await resolveAuditUserId(db, accountId);
+    ownerUserId =
+      (config.user_id as string | null) ||
+      (await resolveAuditUserId(db, accountId));
   } catch (err) {
     if (err instanceof ContactError) {
       throw new SendMessageError('db_error', err.message, err.status);
@@ -92,7 +99,6 @@ export async function resolveConversationByPhone(
   let contactId: string;
   let contactCreated = false;
 
-  const existing = await findExistingContact(db, accountId, sanitized);
   if (existing) {
     contactId = existing.id;
   } else {
@@ -140,11 +146,14 @@ export async function resolveConversationByPhone(
   // `.maybeSingle()`, which errors on ≥2 rows: if duplicates predate the
   // unique index (migration 036), we resolve to the canonical survivor
   // instead of falling through and creating yet another (issue #363).
+  // A contact created just now has no conversation yet, so skip the lookup
+  // (a concurrent create still lands on the unique-index race path).
   const conversation = await findOrCreateConversationRow(
     db,
     accountId,
     contactId,
-    ownerUserId
+    ownerUserId,
+    contactCreated
   );
 
   return {
@@ -165,23 +174,26 @@ async function findOrCreateConversationRow(
   db: SupabaseClient,
   accountId: string,
   contactId: string,
-  ownerUserId: string
+  ownerUserId: string,
+  newContact = false
 ): Promise<{ id: string; created: boolean }> {
-  const { data: existing, error: findErr } = await db
-    .from('conversations')
-    .select('id')
-    .eq('account_id', accountId)
-    .eq('contact_id', contactId)
-    .order('created_at', { ascending: true })
-    .limit(1);
+  if (!newContact) {
+    const { data: existing, error: findErr } = await db
+      .from('conversations')
+      .select('id')
+      .eq('account_id', accountId)
+      .eq('contact_id', contactId)
+      .order('created_at', { ascending: true })
+      .limit(1);
 
-  if (findErr) {
-    console.error('[resolve-conversation] conversation lookup error:', findErr);
-    throw new SendMessageError('db_error', 'Failed to resolve conversation', 500);
-  }
+    if (findErr) {
+      console.error('[resolve-conversation] conversation lookup error:', findErr);
+      throw new SendMessageError('db_error', 'Failed to resolve conversation', 500);
+    }
 
-  if (existing && existing.length > 0) {
-    return { id: existing[0].id, created: false };
+    if (existing && existing.length > 0) {
+      return { id: existing[0].id, created: false };
+    }
   }
 
   const { data: newConv, error: convErr } = await db
