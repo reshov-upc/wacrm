@@ -1,16 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-
-// Lazy, shared service-role client for automation engine work.
-// Mirrors the pattern used by the webhook handler
-// (src/app/api/whatsapp/webhook/route.ts).
-let _adminClient: SupabaseClient | null = null
-
-export function supabaseAdmin(): SupabaseClient {
-  if (!_adminClient) {
-    _adminClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    )
-  }
-  return _adminClient
-}
+// Service-role client for this feature's engine / routes. Delegates to
+// the shared per-schema factory so the schema follows the current
+// tenant (see src/lib/tenant/context.ts).
+export { supabaseAdmin } from '@/lib/supabase/admin'

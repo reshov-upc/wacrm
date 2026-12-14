@@ -80,8 +80,8 @@ function makeSupabaseMock() {
 
   return {
     auth: {
-      getUser: vi.fn(async () => ({
-        data: { user: { id: 'user-1' } },
+      getClaims: vi.fn(async () => ({
+        data: { claims: { sub: 'user-1' } },
         error: null,
       })),
     },

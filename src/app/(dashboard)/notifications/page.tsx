@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { useLocale, useTranslations } from "next-intl";
 import { getDateLocale } from "@/i18n/date-locale";
 import { notificationText } from "@/lib/notifications/notification-text";
+import { getBrowserSchema } from "@/lib/tenant/browser";
 
 // Icon per notification type. Only one type exists today
 // (conversation_assigned) but this keeps future types a one-line add.
@@ -82,7 +83,7 @@ export default function NotificationsPage() {
         "postgres_changes",
         {
           event: "*",
-          schema: "public",
+          schema: getBrowserSchema(),
           table: "notifications",
           filter: notificationsAccountFilter(accountId),
         },

@@ -8,6 +8,7 @@
 // array of tag names) to replace the contact's tags.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { requireApiKey } from '@/lib/auth/api-context';
 import { ok, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
 import {
@@ -17,7 +18,7 @@ import {
   ContactError,
 } from '@/lib/api/v1/contacts';
 
-export async function GET(
+async function GETHandler(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -32,7 +33,7 @@ export async function GET(
   }
 }
 
-export async function PATCH(
+async function PATCHHandler(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -100,3 +101,6 @@ export async function PATCH(
     return toApiErrorResponse(err);
   }
 }
+
+export const GET = withTenant(GETHandler)
+export const PATCH = withTenant(PATCHHandler)

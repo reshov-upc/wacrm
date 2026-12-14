@@ -1,8 +1,15 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { isEmbedApiPath, isEmbedOnlyUser } from '@/lib/embed/confine'
+import { EMBED_COOKIE, embedCookieAttributes } from '@/lib/embed/frame-cookies'
+import { hostFromHeaders } from '@/lib/tenant/config'
 
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
+  // A session made by /embed/start (the admin app's frame) keeps its cross-site cookie attributes.
+  const embedAttributes = request.cookies.has(EMBED_COOKIE)
+    ? embedCookieAttributes(hostFromHeaders((name) => request.headers.get(name)) ?? '', request.nextUrl.protocol)
+    : null
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -13,19 +20,29 @@ export async function middleware(request: NextRequest) {
           return request.cookies.getAll()
         },
         setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) => request.cookies.set(name, value))
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
           supabaseResponse = NextResponse.next({ request })
           cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options)
+            supabaseResponse.cookies.set(name, value, embedAttributes ? { ...options, ...embedAttributes } : options)
           )
         },
       },
     }
   )
 
-  const { data: { user } } = await supabase.auth.getUser()
+  // getClaims() verifies the access token locally against the project's
+  // cached signing keys instead of asking Supabase Auth on every request,
+  // as getUser() did (a round trip in front of every page and API call).
+  // A project still on a symmetric (HS256) secret falls back to that same
+  // round trip. Only the id and app_metadata are read below, and both are
+  // in the token.
+  const { data: claimsData } = await supabase.auth.getClaims()
+  const claims = claimsData?.claims
+  const user = claims?.sub
+    ? { id: claims.sub, app_metadata: claims.app_metadata as Record<string, unknown> | undefined }
+    : null
 
-  // getUser() transparently refreshes an expired access token, which
+  // getClaims(), like getUser() before it, transparently refreshes an expired access token, which
   // ROTATES the refresh token and writes the new cookies onto
   // `supabaseResponse` via setAll() above. Any response we return in
   // place of `supabaseResponse` (every redirect / JSON branch below)
@@ -40,6 +57,25 @@ export async function middleware(request: NextRequest) {
       response.cookies.set(cookie)
     })
     return response
+  }
+
+  // Agents created by the gateway (app_metadata.source, set server-side and never
+  // changed) belong to the embedded inbox only, whatever their chat scope: an agent
+  // who may see every chat still must not reach the CRM dashboard. A person-wide
+  // scope claim in the token is unreliable (one login serves both tenants and the
+  // last sign-in wins), so the marker decides; 'assigned' stays as a second signal.
+  const path = request.nextUrl.pathname
+  if (isEmbedOnlyUser(user)) {
+    if (path.startsWith('/api/')) {
+      if (!isEmbedApiPath(path)) {
+        return withRefreshedCookies(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+      }
+    } else if (!['/embed/', '/auth/'].some((p) => path.startsWith(p))) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/embed/inbox'
+      url.search = ''
+      return withRefreshedCookies(NextResponse.redirect(url))
+    }
   }
 
   // Auth pages - redirect to dashboard if already logged in.
@@ -72,10 +108,15 @@ export async function middleware(request: NextRequest) {
   // Protected pages - redirect to login if not authenticated
   // Every top-level route under src/app/(dashboard)/ belongs here —
   // middleware.test.ts reads that directory and fails on a missing one.
-  const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/pipelines', '/broadcasts', '/automations', '/flows', '/agents', '/notifications', '/settings']
+  const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/pipelines', '/broadcasts', '/automations', '/flows', '/agents', '/notifications', '/settings', '/embed/chat', '/embed/inbox', '/embed/analytics']
   if (!user && protectedPaths.some(path => request.nextUrl.pathname.startsWith(path))) {
     const url = request.nextUrl.clone()
-    url.pathname = '/login'
+    // A frame in the admin app has no password to type: its session came from /embed/start
+    // (EMBED_COOKIE marks that) and died (a refresh token used up elsewhere). /embed/expired
+    // tells the admin app to load the frame again with a fresh link, instead of leaving the
+    // agent on a login page they cannot use.
+    url.pathname = request.cookies.has(EMBED_COOKIE) && path.startsWith('/embed/') ? '/embed/expired' : '/login'
+    url.search = ''
     return withRefreshedCookies(NextResponse.redirect(url))
   }
 

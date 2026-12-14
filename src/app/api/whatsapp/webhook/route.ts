@@ -1,5 +1,7 @@
 import { NextResponse, after } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { adminClientForSchema, supabaseAdmin } from '@/lib/supabase/admin'
+import { getTenants, type Tenant } from '@/lib/tenant/config'
+import { runInTenant } from '@/lib/tenant/context'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
 import { mirrorInboundMedia } from '@/lib/whatsapp/mirror-inbound-media'
@@ -38,19 +40,6 @@ import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
 // give it headroom beyond the platform default (Vercel clamps this to the
 // plan's ceiling). Tune as needed.
 export const maxDuration = 60
-
-// Lazy-initialized to avoid build-time crash when env vars are missing
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let _adminClient: any = null
-function supabaseAdmin() {
-  if (!_adminClient) {
-    _adminClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    )
-  }
-  return _adminClient
-}
 
 interface WhatsAppMessage {
   id: string
@@ -172,58 +161,66 @@ export async function GET(request: Request) {
       )
     }
 
-    // Fetch all whatsapp configs to check verify tokens
-    const { data: configs, error: configError } = await supabaseAdmin()
-      .from('whatsapp_config')
-      .select('id, verify_token')
-
-    if (configError || !configs) {
-      console.error('Error fetching configs for verification:', configError)
-      return NextResponse.json(
-        { error: 'Verification failed' },
-        { status: 403 }
-      )
-    }
-
-    // Check if any config's verify_token matches. Also collect the
-    // matching row so we can opportunistically upgrade its token to
-    // GCM if it was still in the legacy CBC format.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let matchedConfig: any = null
-    for (const config of configs) {
-      if (!config.verify_token) continue
-      try {
-        if (verifyTokenMatches(decrypt(config.verify_token), verifyToken)) {
-          matchedConfig = config
-          break
-        }
-      } catch {
-        // Malformed / wrong-key token row — skip it and keep checking.
-      }
-    }
-
-    if (matchedConfig) {
-      // Fire-and-forget GCM upgrade. Safe to run on every subscribe
-      // since it's a no-op once the column is already GCM.
-      if (isLegacyFormat(matchedConfig.verify_token)) {
-        void supabaseAdmin()
+    // Meta has one callback URL for every tenant, so check the verify
+    // token against each tenant's configs until one matches.
+    for (const tenant of getTenants()) {
+      const verified = await runInTenant(tenant, async () => {
+        const { data: configs, error: configError } = await supabaseAdmin()
           .from('whatsapp_config')
-          .update({ verify_token: encrypt(verifyToken) })
-          .eq('id', matchedConfig.id)
-          .then(({ error }: { error: unknown }) => {
-            if (error) {
-              console.warn(
-                '[webhook] verify_token GCM upgrade failed:',
-                (error as { message?: string })?.message ?? error,
-              )
+          .select('id, verify_token')
+
+        if (configError || !configs) {
+          console.error(
+            `Error fetching configs for verification (${tenant.schema}):`,
+            configError
+          )
+          return false
+        }
+
+        // Check if any config's verify_token matches. Also collect the
+        // matching row so we can opportunistically upgrade its token to
+        // GCM if it was still in the legacy CBC format.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let matchedConfig: any = null
+        for (const config of configs) {
+          if (!config.verify_token) continue
+          try {
+            if (verifyTokenMatches(decrypt(config.verify_token), verifyToken)) {
+              matchedConfig = config
+              break
             }
-          })
-      }
-      // Return challenge as plain text
-      return new Response(challenge, {
-        status: 200,
-        headers: { 'Content-Type': 'text/plain' },
+          } catch {
+            // Malformed / wrong-key token row — skip it and keep checking.
+          }
+        }
+        if (!matchedConfig) return false
+
+        // Fire-and-forget GCM upgrade. Safe to run on every subscribe
+        // since it's a no-op once the column is already GCM.
+        if (isLegacyFormat(matchedConfig.verify_token)) {
+          void supabaseAdmin()
+            .from('whatsapp_config')
+            .update({ verify_token: encrypt(verifyToken) })
+            .eq('id', matchedConfig.id)
+            .then(({ error }: { error: unknown }) => {
+              if (error) {
+                console.warn(
+                  '[webhook] verify_token GCM upgrade failed:',
+                  (error as { message?: string })?.message ?? error,
+                )
+              }
+            })
+        }
+        return true
       })
+
+      if (verified) {
+        // Return challenge as plain text
+        return new Response(challenge, {
+          status: 200,
+          headers: { 'Content-Type': 'text/plain' },
+        })
+      }
     }
 
     return NextResponse.json(
@@ -317,108 +314,154 @@ function metaTimestampToIso(timestamp: string): string | null {
   return Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : null
 }
 
+
+/**
+ * Which tenant owns a webhook change? Messaging events carry the
+ * receiving number's `phone_number_id`; template events carry only the
+ * WABA id (`entry.id`). Looks the id up in each tenant's whatsapp_config.
+ */
+async function tenantForChange(
+  entry: WhatsAppWebhookEntry,
+  change: WhatsAppWebhookEntry['changes'][number]
+): Promise<Tenant | null> {
+  const tenants = getTenants()
+  if (tenants.length === 1) return tenants[0]
+
+  const phoneNumberId = (change.value as { metadata?: { phone_number_id?: string } } | undefined)
+    ?.metadata?.phone_number_id
+  const column = phoneNumberId ? 'phone_number_id' : 'waba_id'
+  const needle = phoneNumberId ?? entry.id
+  if (!needle) return null
+
+  for (const tenant of tenants) {
+    const { data, error } = await adminClientForSchema(tenant.schema)
+      .from('whatsapp_config')
+      .select('id')
+      .eq(column, needle)
+      .limit(1)
+    if (error) {
+      console.error(`tenant lookup failed (${tenant.schema}):`, error)
+      continue
+    }
+    if (data && data.length > 0) return tenant
+  }
+  return null
+}
+
 async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
   if (!body.entry) return
 
   for (const entry of body.entry) {
     for (const change of entry.changes) {
-      // Template-lifecycle events (status / quality / components
-      // updates from Meta) come in on a different change.field and
-      // have a different value shape — route them through the
-      // dedicated handler. Skip the messaging branches below so we
-      // don't try to read message-shaped fields off a template event.
-      // `entry.id` is the WABA id for template events — the handler
-      // needs it to resolve the owning account when the template has
-      // no local row yet (#534).
-      if (isTemplateWebhookField(change.field)) {
-        await handleTemplateWebhookChange(
-          {
-            field: change.field,
-            value: change.value as unknown,
-            wabaId: entry.id,
-          },
-          supabaseAdmin(),
+      // One webhook URL serves every tenant: find the tenant (schema)
+      // that owns this number / WABA, then process the change inside it.
+      const tenant = await tenantForChange(entry, change)
+      if (!tenant) {
+        console.error(
+          'No tenant owns this webhook change (phone_number_id / waba id unknown):',
+          change.value?.metadata?.phone_number_id ?? entry.id
         )
         continue
       }
-
-      const value = change.value
-
-      // Handle status updates
-      if (value.statuses) {
-        const statusAccountId = await resolveAccountForPhoneNumber(
-          value.metadata?.phone_number_id
-        )
-        for (const status of value.statuses) {
-          await handleStatusUpdate(status, statusAccountId)
+      await runInTenant(tenant, async () => {
+        // Template-lifecycle events (status / quality / components
+        // updates from Meta) come in on a different change.field and
+        // have a different value shape — route them through the
+        // dedicated handler. Skip the messaging branches below so we
+        // don't try to read message-shaped fields off a template event.
+        // `entry.id` is the WABA id for template events — the handler
+        // needs it to resolve the owning account when the template has
+        // no local row yet (#534).
+        if (isTemplateWebhookField(change.field)) {
+          await handleTemplateWebhookChange(
+            {
+              field: change.field,
+              value: change.value as unknown,
+              wabaId: entry.id,
+            },
+            supabaseAdmin(),
+          )
+          return
         }
-      }
 
-      // Handle incoming messages
-      if (!value.messages || !value.contacts) continue
+        const value = change.value
 
-      const phoneNumberId = value.metadata.phone_number_id
+        // Handle status updates
+        if (value.statuses) {
+          const statusAccountId = await resolveAccountForPhoneNumber(
+            value.metadata?.phone_number_id
+          )
+          for (const status of value.statuses) {
+            await handleStatusUpdate(status, statusAccountId)
+          }
+        }
 
-      // Find user's config by phone_number_id. `.single()` returns
-      // PGRST116 for both 0 rows AND ≥2 rows — distinguish them so
-      // operators see the real cause in logs. ≥2 rows shouldn't happen
-      // post-migration 013 (UNIQUE constraint), but a row created
-      // before the constraint, or a race, would still surface here.
-      const { data: configRows, error: configError } = await supabaseAdmin()
-        .from('whatsapp_config')
-        .select('*')
-        .eq('phone_number_id', phoneNumberId)
+        // Handle incoming messages
+        if (!value.messages || !value.contacts) return
 
-      if (configError) {
-        console.error(
-          'Error fetching whatsapp_config for phone_number_id:',
-          phoneNumberId,
-          configError
-        )
-        continue
-      }
+        const phoneNumberId = value.metadata.phone_number_id
 
-      if (!configRows || configRows.length === 0) {
-        console.error('No config found for phone_number_id:', phoneNumberId)
-        continue
-      }
+        // Find user's config by phone_number_id. `.single()` returns
+        // PGRST116 for both 0 rows AND ≥2 rows — distinguish them so
+        // operators see the real cause in logs. ≥2 rows shouldn't happen
+        // post-migration 013 (UNIQUE constraint), but a row created
+        // before the constraint, or a race, would still surface here.
+        const { data: configRows, error: configError } = await supabaseAdmin()
+          .from('whatsapp_config')
+          .select('*')
+          .eq('phone_number_id', phoneNumberId)
 
-      if (configRows.length > 1) {
-        console.error(
-          `Multiple configs (${configRows.length}) found for phone_number_id:`,
-          phoneNumberId,
-          '— inbound message dropped. Resolve duplicates so each number maps to a single account.',
-          'Account owners:',
-          configRows.map((r: { account_id: string; user_id: string }) => `${r.account_id} (admin ${r.user_id})`)
-        )
-        continue
-      }
+        if (configError) {
+          console.error(
+            'Error fetching whatsapp_config for phone_number_id:',
+            phoneNumberId,
+            configError
+          )
+          return
+        }
 
-      const config = configRows[0]
+        if (!configRows || configRows.length === 0) {
+          console.error('No config found for phone_number_id:', phoneNumberId)
+          return
+        }
 
-      const decryptedAccessToken = decrypt(config.access_token)
+        if (configRows.length > 1) {
+          console.error(
+            `Multiple configs (${configRows.length}) found for phone_number_id:`,
+            phoneNumberId,
+            '— inbound message dropped. Resolve duplicates so each number maps to a single account.',
+            'Account owners:',
+            configRows.map((r: { account_id: string; user_id: string }) => `${r.account_id} (admin ${r.user_id})`)
+          )
+          return
+        }
 
-      for (let i = 0; i < value.messages.length; i++) {
-        const message = value.messages[i]
-        const contact = value.contacts[i] || value.contacts[0]
+        const config = configRows[0]
 
-        await processMessage(
-          message,
-          contact,
-          // Tenancy — drives every contact / conversation lookup
-          // and the engines' active-row dispatch.
-          config.account_id,
-          // Audit / sender-of-record — used as the user_id on row
-          // inserts that need it for NOT NULL FK compliance. Always
-          // the admin who saved the WhatsApp config.
-          config.user_id,
-          decryptedAccessToken,
-          // Default ON: the column is NOT NULL DEFAULT TRUE, but a row
-          // read before migration 039 lands would have it undefined,
-          // and losing attachments is the failure mode worth avoiding.
-          config.mirror_inbound_media !== false
-        )
-      }
+        const decryptedAccessToken = decrypt(config.access_token)
+
+        for (let i = 0; i < value.messages.length; i++) {
+          const message = value.messages[i]
+          const contact = value.contacts[i] || value.contacts[0]
+
+          await processMessage(
+            message,
+            contact,
+            // Tenancy — drives every contact / conversation lookup
+            // and the engines' active-row dispatch.
+            config.account_id,
+            // Audit / sender-of-record — used as the user_id on row
+            // inserts that need it for NOT NULL FK compliance. Always
+            // the admin who saved the WhatsApp config.
+            config.user_id,
+            decryptedAccessToken,
+            // Default ON: the column is NOT NULL DEFAULT TRUE, but a row
+            // read before migration 039 lands would have it undefined,
+            // and losing attachments is the failure mode worth avoiding.
+            config.mirror_inbound_media !== false
+          )
+        }
+      })
     }
   }
 }

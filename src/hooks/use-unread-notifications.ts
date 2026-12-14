@@ -8,6 +8,7 @@ import {
   unreadCountChange,
 } from "@/lib/notifications/unread-count";
 import type { Notification } from "@/types";
+import { getBrowserSchema } from "@/lib/tenant/browser";
 
 /**
  * Count of unread notifications for the current user. Used by the
@@ -42,7 +43,7 @@ export function useUnreadNotifications(): number {
         "postgres_changes",
         {
           event: "*",
-          schema: "public",
+          schema: getBrowserSchema(),
           table: "notifications",
           filter: notificationsAccountFilter(accountId),
         },

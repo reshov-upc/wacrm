@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import {
   getCurrentAccount,
@@ -17,7 +18,7 @@ const t = getT('Api')
  *
  * List the account's knowledge-base documents (any member).
  */
-export async function GET() {
+async function GETHandler() {
   try {
     const { supabase, accountId } = await getCurrentAccount()
     const { data, error } = await supabase
@@ -44,7 +45,7 @@ export async function GET() {
  * Create a document, then chunk + (optionally) embed it. If indexing
  * fails the document is still saved so the admin can retry via reindex.
  */
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     const { supabase, accountId, userId } = await requireRole('admin')
     const limit = checkRateLimit(`ai-kb:${userId}`, RATE_LIMITS.adminAction)
@@ -125,3 +126,6 @@ export async function POST(request: Request) {
     return toErrorResponse(err)
   }
 }
+
+export const GET = withTenant(GETHandler)
+export const POST = withTenant(POSTHandler)

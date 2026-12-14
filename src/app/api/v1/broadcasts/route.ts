@@ -22,6 +22,7 @@
 //               "total_recipients", "accepted", "rejected" } }
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { after } from 'next/server';
 
 import { requireApiKey } from '@/lib/auth/api-context';
@@ -43,7 +44,7 @@ import {
   BroadcastError,
 } from '@/lib/whatsapp/broadcast-core';
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'broadcasts:send');
 
@@ -104,3 +105,5 @@ export async function POST(request: Request) {
     return toApiErrorResponse(err);
   }
 }
+
+export const POST = withTenant(POSTHandler)

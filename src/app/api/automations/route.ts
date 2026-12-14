@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
@@ -12,7 +13,7 @@ import { getT } from '@/lib/i18n/translate'
 
 const t = getT('Api')
 
-export async function GET() {
+async function GETHandler() {
   const supabase = await createClient()
   const {
     data: { user },
@@ -27,7 +28,7 @@ export async function GET() {
   return NextResponse.json({ automations: data ?? [] })
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   // Creating an automation is a write — the RLS automations_insert policy
   // requires `agent`, but this route inserts via the service-role client
   // which bypasses RLS, so the role must be enforced here.
@@ -136,3 +137,6 @@ export async function POST(request: Request) {
 
   return NextResponse.json({ automation }, { status: 201 })
 }
+
+export const GET = withTenant(GETHandler)
+export const POST = withTenant(POSTHandler)

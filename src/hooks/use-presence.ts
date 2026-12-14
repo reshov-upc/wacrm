@@ -11,6 +11,7 @@ import {
   type PresenceStatus,
   type StoredPresence,
 } from "@/lib/presence";
+import { getBrowserSchema } from "@/lib/tenant/browser";
 
 // How often the viewer re-derives presence locally. The online→offline
 // transition fires NO database event (it's just the clock passing the
@@ -86,7 +87,7 @@ export function usePresence(enabled = true): UsePresenceResult {
         "postgres_changes",
         {
           event: "*",
-          schema: "public",
+          schema: getBrowserSchema(),
           table: "member_presence",
           filter: `account_id=eq.${accountId}`,
         },

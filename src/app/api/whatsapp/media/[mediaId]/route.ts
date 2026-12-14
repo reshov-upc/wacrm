@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
@@ -8,7 +9,7 @@ import { mediaProxyHeaders } from '@/lib/media/proxy-response-headers'
 
 const t = getT('Api')
 
-export async function GET(
+async function GETHandler(
   request: Request,
   { params }: { params: Promise<{ mediaId: string }> }
 ) {
@@ -93,3 +94,5 @@ export async function GET(
     )
   }
 }
+
+export const GET = withTenant(GETHandler)

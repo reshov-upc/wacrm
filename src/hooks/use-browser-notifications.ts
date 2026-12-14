@@ -17,6 +17,7 @@ import {
   viewedConversationFromLocation,
   type NotificationLabels,
 } from "@/lib/notifications/browser-notify";
+import { getBrowserSchema } from "@/lib/tenant/browser";
 
 const serverSnapshot = () => false;
 
@@ -123,7 +124,7 @@ export function useBrowserNotifications(): void {
       .channel("browser-notifications")
       .on(
         "postgres_changes",
-        { event: "INSERT", schema: "public", table: "messages" },
+        { event: "INSERT", schema: getBrowserSchema(), table: "messages" },
         (payload) => {
           // Re-check every time: the user can revoke permission in the
           // browser without the preference flipping.

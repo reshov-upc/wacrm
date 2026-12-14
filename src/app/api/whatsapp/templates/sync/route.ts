@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import {
   ForbiddenError,
@@ -131,7 +132,7 @@ function extractSampleValues(
   return sv
 }
 
-export async function POST() {
+async function POSTHandler() {
   try {
     // Syncing rewrites the account-wide template catalog, which is
     // settings-class data: `canEditSettings` and the message_templates
@@ -321,3 +322,5 @@ export async function POST() {
     )
   }
 }
+
+export const POST = withTenant(POSTHandler)

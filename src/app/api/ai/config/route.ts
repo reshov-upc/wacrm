@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import {
   getCurrentAccount,
@@ -26,7 +27,7 @@ function bad(message: string) {
  * whether AI is set up. The encrypted key is NEVER returned — only a
  * `has_key` flag; the settings form shows a masked placeholder.
  */
-export async function GET() {
+async function GETHandler() {
   try {
     const { supabase, accountId } = await getCurrentAccount()
 
@@ -72,7 +73,7 @@ export async function GET() {
  * omitted the existing stored key is reused (the form sends it only
  * when the user re-enters it).
  */
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     const { supabase, accountId, userId } = await requireRole('admin')
 
@@ -281,7 +282,7 @@ export async function POST(request: Request) {
  * Removes the account's AI config (turns everything off and forgets the
  * key). Also used to recover from a corrupted encrypted key.
  */
-export async function DELETE() {
+async function DELETEHandler() {
   try {
     const { supabase, accountId } = await requireRole('admin')
     const { error } = await supabase
@@ -300,3 +301,7 @@ export async function DELETE() {
     return toErrorResponse(err)
   }
 }
+
+export const GET = withTenant(GETHandler)
+export const POST = withTenant(POSTHandler)
+export const DELETE = withTenant(DELETEHandler)

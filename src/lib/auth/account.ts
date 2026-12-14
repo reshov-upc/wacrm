@@ -81,7 +81,7 @@ export function toErrorResponse(err: unknown): NextResponse {
 // Account context
 // ------------------------------------------------------------
 
-export interface AccountContext {
+export interface MembershipContext {
   /** Supabase SSR client, RLS scoped to the calling user. */
   supabase: SupabaseClient;
   /** `auth.uid()` for the caller. Always defined when this resolves. */
@@ -90,37 +90,52 @@ export interface AccountContext {
   accountId: string;
   /** Caller's role within their account. */
   role: AccountRole;
+}
+
+export interface AccountContext extends MembershipContext {
   /** Lightweight account meta — id + name. */
   account: { id: string; name: string };
 }
 
 /**
- * Resolve the caller's user + account + role in one round trip.
- *
- * Throws `UnauthorizedError` if there's no Supabase session.
- * Throws `ForbiddenError` if the profile is missing account
- * fields (shouldn't happen post-017 migration; defensive guard
- * against profile rows that pre-date the backfill or were
- * inserted by hand).
- *
- * Use `requireRole(min)` instead when the route also needs a
- * minimum-role check — it's a thin wrapper over this.
+ * The token check alone: who the caller is, verified locally, with no
+ * database round trip. Throws `UnauthorizedError` without a valid
+ * session. Pair it with `loadMembership` for the account and role.
  */
-export async function getCurrentAccount(): Promise<AccountContext> {
+export async function getVerifiedUser(): Promise<{
+  supabase: SupabaseClient;
+  userId: string;
+}> {
   const supabase = await createClient();
 
-  const {
-    data: { user },
-    error: userErr,
-  } = await supabase.auth.getUser();
-  if (userErr || !user) {
+  // getClaims() verifies the access token's signature locally against
+  // the project's cached signing keys, where getUser() made a round trip
+  // to Supabase Auth on every request. With a legacy symmetric (HS256)
+  // secret it falls back to that same round trip, so it is never slower.
+  const { data: claimsData, error: claimsErr } =
+    await supabase.auth.getClaims();
+  const userId = claimsData?.claims?.sub;
+  if (claimsErr || !userId) {
     throw new UnauthorizedError();
   }
+  return { supabase, userId };
+}
 
+/**
+ * The caller's account id and role from their profile row (one round
+ * trip), without loading the account itself. With `min`, also throws
+ * `ForbiddenError` when the role is below it. Throws as documented on
+ * `getCurrentAccount` otherwise.
+ */
+export async function loadMembership(
+  supabase: SupabaseClient,
+  userId: string,
+  min?: AccountRole,
+): Promise<MembershipContext> {
   const { data, error } = await supabase
     .from("profiles")
     .select("account_id, account_role")
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .maybeSingle();
 
   if (error) {
@@ -139,6 +154,36 @@ export async function getCurrentAccount(): Promise<AccountContext> {
     // hit this — surface it rather than silently widening.
     throw new ForbiddenError(`Unknown account role: ${data.account_role}`);
   }
+  if (min && !hasMinRole(data.account_role, min)) {
+    throw new ForbiddenError(
+      t("requiresRole", { min: t(`roleNames.${min}`) }),
+    );
+  }
+
+  return {
+    supabase,
+    userId,
+    accountId: data.account_id,
+    role: data.account_role,
+  };
+}
+
+/**
+ * Resolve the caller's user + account + role in one round trip.
+ *
+ * Throws `UnauthorizedError` if there's no Supabase session.
+ * Throws `ForbiddenError` if the profile is missing account
+ * fields (shouldn't happen post-017 migration; defensive guard
+ * against profile rows that pre-date the backfill or were
+ * inserted by hand).
+ *
+ * Use `requireRole(min)` instead when the route also needs a
+ * minimum-role check — it's a thin wrapper over this.
+ */
+export async function getCurrentAccount(): Promise<AccountContext> {
+  const { supabase: client, userId } = await getVerifiedUser();
+  const membership = await loadMembership(client, userId);
+  const { supabase, accountId } = membership;
 
   // Load the account with a plain point lookup by id rather than an
   // embedded FK join (`account:accounts!inner(...)`). The embed forces
@@ -153,7 +198,7 @@ export async function getCurrentAccount(): Promise<AccountContext> {
   const { data: account, error: accountErr } = await supabase
     .from("accounts")
     .select("id, name")
-    .eq("id", data.account_id)
+    .eq("id", accountId)
     .maybeSingle();
 
   if (accountErr) {
@@ -166,13 +211,7 @@ export async function getCurrentAccount(): Promise<AccountContext> {
     throw new ForbiddenError(t("notLinked"));
   }
 
-  return {
-    supabase,
-    userId: user.id,
-    accountId: data.account_id,
-    role: data.account_role,
-    account: { id: account.id, name: account.name },
-  };
+  return { ...membership, account: { id: account.id, name: account.name } };
 }
 
 /**

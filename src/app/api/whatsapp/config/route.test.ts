@@ -62,6 +62,12 @@ function makeSupabaseMock() {
 
   return {
     auth: {
+      getClaims: vi.fn(async () =>
+        signedIn
+          ? { data: { claims: { sub: 'user-1' } }, error: null }
+          : { data: null, error: { message: 'no session' } },
+      ),
+      // GET still reads the user with getUser().
       getUser: vi.fn(async () =>
         signedIn
           ? { data: { user: { id: 'user-1' } }, error: null }
@@ -235,7 +241,7 @@ describe('DELETE /api/whatsapp/config', () => {
     callerRole = role
     storedConfig = STORED_CONFIG
 
-    const res = await DELETE()
+    const res = await DELETE(new Request('http://localhost/'))
 
     expect(res.status).toBe(403)
     expect(configDeletes).toBe(0)
@@ -244,7 +250,7 @@ describe('DELETE /api/whatsapp/config', () => {
   it('lets an admin reset the configuration', async () => {
     storedConfig = STORED_CONFIG
 
-    const res = await DELETE()
+    const res = await DELETE(new Request('http://localhost/'))
 
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ success: true })
@@ -257,7 +263,7 @@ describe('GET /api/whatsapp/config', () => {
     callerRole = 'viewer'
     storedConfig = STORED_CONFIG
 
-    const res = await GET()
+    const res = await GET(new Request('http://localhost/'))
     const body = await res.json()
 
     expect(res.status).toBe(200)

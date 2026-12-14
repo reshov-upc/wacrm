@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
@@ -21,7 +22,7 @@ const t = getT('Api')
  * the full issue list so the builder can highlight each problem.
  */
 
-export async function POST(
+async function POSTHandler(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -136,3 +137,5 @@ export async function POST(
 
   return NextResponse.json({ flow: updated })
 }
+
+export const POST = withTenant(POSTHandler)

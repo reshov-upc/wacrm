@@ -174,6 +174,13 @@ Domain error codes beyond the table above: `whatsapp_not_configured`
 (400), `meta_error` (502 — the request reached Meta and it rejected the
 send), `template_malformed` (500).
 
+**Bulk:** send `{ "messages": [ … ] }` with 1 to 100 messages in the
+format above. They go out 20 at a time, and the response (200) lists a
+result per message, in order. Templates also accept Meta's
+`language: { "code": … }` and `components` array as-is. See
+[Fast WhatsApp sends](fast-send.md) for the flow, caching and
+trade-offs.
+
 ### `GET /api/v1/contacts`
 
 List contacts, newest first. Scope: `contacts:read`. Paginated (see

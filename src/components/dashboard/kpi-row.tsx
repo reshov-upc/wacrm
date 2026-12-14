@@ -13,6 +13,49 @@ import { KpiTile, KpiTileSkeleton, TargetBar } from './kpi-tile'
 import { Sparkline } from './sparkline'
 import { useFormatDuration } from './use-format-duration'
 
+/** New conversations in the range, against the range before, with a trend line (`showChart`). */
+export function NewConversationsTile({
+  data,
+  showChart = true,
+  className,
+}: {
+  data: DashboardOverview
+  showChart?: boolean
+  className?: string
+}) {
+  const t = useTranslations('Dashboard.overview.kpi')
+  const format = useFormatter()
+  return (
+    <KpiTile
+      className={className}
+      title={t('newConversations')}
+      info={t('newConversationsInfo')}
+      value={format.number(data.kpis.newConversations)}
+      change={compare(data.kpis.newConversations, data.kpis.newConversationsPrevious)}
+      comparisonLabel={t(`vsPrevious.${data.days}`)}
+      footer={showChart ? <Sparkline values={seriesValues(data.volume.series, 'newConversations')} /> : null}
+    />
+  )
+}
+
+/** Median time to a person's first reply, against the account's reply target. */
+export function MedianReplyTile({ data, className }: { data: DashboardOverview; className?: string }) {
+  const t = useTranslations('Dashboard.overview.kpi')
+  const formatDuration = useFormatDuration()
+  const { replies } = data
+  return (
+    <KpiTile
+      className={className}
+      title={t('medianReply')}
+      info={t('medianReplyInfo')}
+      value={replies.medianHuman == null ? t('none') : formatDuration(replies.medianHuman)}
+      change={compare(replies.medianHuman, replies.medianHumanPrevious, true)}
+      comparisonLabel={t(`vsPrevious.${data.days}`)}
+      footer={<TargetBar value={replies.medianHuman} target={data.replyTargetMinutes} />}
+    />
+  )
+}
+
 export function KpiRow({
   data,
   currency,
@@ -22,7 +65,6 @@ export function KpiRow({
 }) {
   const t = useTranslations('Dashboard.overview.kpi')
   const format = useFormatter()
-  const formatDuration = useFormatDuration()
 
   if (!data) {
     return (
@@ -34,7 +76,7 @@ export function KpiRow({
     )
   }
 
-  const { kpis, replies, volume } = data
+  const { kpis, volume } = data
   const comparisonLabel = t(`vsPrevious.${data.days}`)
   const readRate = ratio(kpis.broadcastRead, kpis.broadcastDelivered)
   const readRatePrevious = ratio(kpis.broadcastReadPrevious, kpis.broadcastDeliveredPrevious)
@@ -42,22 +84,8 @@ export function KpiRow({
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-      <KpiTile
-        title={t('newConversations')}
-        info={t('newConversationsInfo')}
-        value={format.number(kpis.newConversations)}
-        change={compare(kpis.newConversations, kpis.newConversationsPrevious)}
-        comparisonLabel={comparisonLabel}
-        footer={<Sparkline values={seriesValues(volume.series, 'newConversations')} />}
-      />
-      <KpiTile
-        title={t('medianReply')}
-        info={t('medianReplyInfo')}
-        value={replies.medianHuman == null ? t('none') : formatDuration(replies.medianHuman)}
-        change={compare(replies.medianHuman, replies.medianHumanPrevious, true)}
-        comparisonLabel={comparisonLabel}
-        footer={<TargetBar value={replies.medianHuman} target={data.replyTargetMinutes} />}
-      />
+      <NewConversationsTile data={data} />
+      <MedianReplyTile data={data} />
       <KpiTile
         title={t('resolved')}
         info={t('resolvedInfo')}

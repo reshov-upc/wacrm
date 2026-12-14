@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import {
   ForbiddenError,
@@ -60,7 +61,7 @@ function isDryRun(): boolean {
   )
 }
 
-export async function PATCH(
+async function PATCHHandler(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -244,7 +245,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function DELETEHandler(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -328,3 +329,6 @@ export async function DELETE(
     )
   }
 }
+
+export const PATCH = withTenant(PATCHHandler)
+export const DELETE = withTenant(DELETEHandler)

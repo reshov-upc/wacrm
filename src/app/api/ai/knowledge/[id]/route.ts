@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import {
   getCurrentAccount,
@@ -17,7 +18,7 @@ type Params = { params: Promise<{ id: string }> }
 /**
  * GET /api/ai/knowledge/[id] — full document (any member).
  */
-export async function GET(_request: Request, { params }: Params) {
+async function GETHandler(_request: Request, { params }: Params) {
   try {
     const { supabase, accountId } = await getCurrentAccount()
     const { id } = await params
@@ -42,7 +43,7 @@ export async function GET(_request: Request, { params }: Params) {
  * PATCH /api/ai/knowledge/[id]  (admin+) — update title/content and
  * re-index when the content changed.
  */
-export async function PATCH(request: Request, { params }: Params) {
+async function PATCHHandler(request: Request, { params }: Params) {
   try {
     const { supabase, accountId, userId } = await requireRole('admin')
     const limit = checkRateLimit(`ai-kb:${userId}`, RATE_LIMITS.adminAction)
@@ -128,7 +129,7 @@ export async function PATCH(request: Request, { params }: Params) {
 /**
  * DELETE /api/ai/knowledge/[id]  (admin+) — chunks cascade.
  */
-export async function DELETE(_request: Request, { params }: Params) {
+async function DELETEHandler(_request: Request, { params }: Params) {
   try {
     const { supabase, accountId } = await requireRole('admin')
     const { id } = await params
@@ -146,3 +147,7 @@ export async function DELETE(_request: Request, { params }: Params) {
     return toErrorResponse(err)
   }
 }
+
+export const GET = withTenant(GETHandler)
+export const PATCH = withTenant(PATCHHandler)
+export const DELETE = withTenant(DELETEHandler)

@@ -14,6 +14,7 @@
 // public API's create endpoint.
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server';
 import { after } from 'next/server';
 
@@ -44,7 +45,7 @@ const t = getT('Api');
 // The fan-out below is sequential over up to 1 000 recipients.
 export const maxDuration = 300;
 
-export async function POST(
+async function POSTHandler(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -144,3 +145,5 @@ export async function POST(
     return toErrorResponse(error);
   }
 }
+
+export const POST = withTenant(POSTHandler)

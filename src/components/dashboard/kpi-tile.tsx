@@ -49,6 +49,7 @@ export function KpiTile({
   change,
   comparisonLabel,
   footer,
+  className,
 }: {
   title: string
   info: string
@@ -57,9 +58,10 @@ export function KpiTile({
   change: Change
   comparisonLabel: string
   footer: ReactNode
+  className?: string
 }) {
   return (
-    <Card size="sm" className="gap-2 px-4">
+    <Card size="sm" className={cn('gap-2 px-4', className)}>
       <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <span className="truncate">{title}</span>
         <Tooltip>

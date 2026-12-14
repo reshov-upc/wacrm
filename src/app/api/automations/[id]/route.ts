@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { getCurrentAccount, requireRole, toErrorResponse } from '@/lib/auth/account'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
@@ -31,7 +32,7 @@ const t = getT('Api')
 // the account they were removed from.
 // ------------------------------------------------------------
 
-export async function GET(
+async function GETHandler(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -62,7 +63,7 @@ export async function GET(
   return NextResponse.json({ automation, steps })
 }
 
-export async function PATCH(
+async function PATCHHandler(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -151,7 +152,7 @@ export async function PATCH(
   return NextResponse.json({ ok: true })
 }
 
-export async function DELETE(
+async function DELETEHandler(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -179,3 +180,7 @@ export async function DELETE(
   }
   return NextResponse.json({ ok: true })
 }
+
+export const GET = withTenant(GETHandler)
+export const PATCH = withTenant(PATCHHandler)
+export const DELETE = withTenant(DELETEHandler)

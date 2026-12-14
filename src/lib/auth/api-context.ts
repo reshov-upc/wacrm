@@ -30,11 +30,38 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { supabaseAdmin } from '@/lib/flows/admin-client';
-import { findActiveKeyByHash, touchLastUsed } from '@/lib/api-keys/store';
+import {
+  findActiveKeyByHash,
+  touchLastUsed,
+  type ApiKeyRow,
+} from '@/lib/api-keys/store';
+import { HotCache } from '@/lib/api/v1/hot-cache';
 import { hashApiKey, looksLikeApiKey } from '@/lib/api-keys/keys';
 import { hasScope, type ApiScope } from '@/lib/api-keys/scopes';
 import { forbidden, rateLimited, unauthorized } from '@/lib/api/v1/respond';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
+
+// Active keys seen recently, by hash. A warm call skips the `api_keys`
+// lookup entirely, which matters for bulk sends; the price is that a
+// revoked key keeps working until its entry ages out (HotCache TTL).
+const activeKeys = new HotCache<ApiKeyRow>();
+
+/** The active key for `hash`, from memory when warm. */
+async function findActiveKeyCached(hash: string): Promise<ApiKeyRow | null> {
+  const cached = activeKeys.get(hash);
+  if (cached && !(cached.expires_at && Date.parse(cached.expires_at) <= Date.now())) {
+    return cached;
+  }
+  const row = await findActiveKeyByHash(hash);
+  if (row) {
+    activeKeys.set(hash, row);
+    // Bumped once per cache fill rather than per call.
+    touchLastUsed(row.id);
+  } else {
+    activeKeys.delete(hash);
+  }
+  return row;
+}
 
 export interface ApiKeyContext {
   /** Discriminant — lets shared logic tell key auth from cookie auth. */
@@ -84,7 +111,7 @@ export async function requireApiKey(
     throw unauthorized();
   }
 
-  const row = await findActiveKeyByHash(hashApiKey(presented));
+  const row = await findActiveKeyCached(hashApiKey(presented));
   if (!row) {
     // Covers unknown, revoked, and expired keys alike — we don't
     // distinguish them on the wire so a probe can't learn whether a
@@ -102,8 +129,6 @@ export async function requireApiKey(
   if (scope && !hasScope(row.scopes, scope)) {
     throw forbidden(`This API key is missing the '${scope}' scope`);
   }
-
-  touchLastUsed(row.id);
 
   return {
     authType: 'api_key',

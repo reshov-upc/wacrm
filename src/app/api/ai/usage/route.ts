@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { resolveTimeZone, zonedDayKey, zonedDayStart, zonedLastNDayKeys } from '@/lib/ai/usage-days'
@@ -32,7 +33,7 @@ interface UsageRow {
  * zero-filled daily series for charting. Admin-only, mirroring the
  * `ai_usage_log` SELECT policy — spend is billing-class.
  */
-export async function GET(request: Request) {
+async function GETHandler(request: Request) {
   try {
     const { supabase, accountId } = await requireRole('admin')
 
@@ -144,3 +145,5 @@ export async function GET(request: Request) {
     return toErrorResponse(err)
   }
 }
+
+export const GET = withTenant(GETHandler)

@@ -54,23 +54,48 @@ function TileBody({
   )
 }
 
+export type AttentionFilter = 'waiting' | 'unassigned' | 'expiring'
+
+/**
+ * Tiles that need someone's attention. Each opens the inbox on that filter;
+ * with `onOpen` (the admin app's analytics) the click is handed to the caller
+ * instead. `showFailed` adds the failed-messages tile.
+ */
 export function AttentionRow({
   data,
   now,
   onlineCount,
+  showFailed = true,
+  onOpen,
+  className,
 }: {
   data: DashboardOverview | null
   now: number
   onlineCount: number
+  showFailed?: boolean
+  onOpen?: (filter: AttentionFilter) => void
+  className?: string
 }) {
   const t = useTranslations('Dashboard.overview.attention')
   const formatDuration = useFormatDuration()
   const [failedOpen, setFailedOpen] = useState(false)
 
+  const gridClass = cn('grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4', className)
+  const tile = (filter: AttentionFilter, body: ReactNode) =>
+    onOpen ? (
+      <button type="button" className={TILE_CLASS} onClick={() => onOpen(filter)}>
+        {body}
+      </button>
+    ) : (
+      <Link href={`/inbox?filter=${filter}`} className={TILE_CLASS}>
+        {body}
+      </Link>
+    )
+
   if (!data) {
     return (
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => (
+      <div className={gridClass}>
+        {Array.from({ length: showFailed ? 4 : 3 }).map((_, i) => (
           <Skeleton key={i} className="h-[66px] rounded-xl" />
         ))}
       </div>
@@ -81,8 +106,9 @@ export function AttentionRow({
   const oldest = a.oldestWaitingSince ? formatDuration(minutesBetween(a.oldestWaitingSince, now)) : null
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <Link href="/inbox?filter=waiting" className={TILE_CLASS}>
+    <div className={gridClass}>
+      {tile(
+        'waiting',
         <TileBody
           icon={MessageSquare}
           tone={a.waitingOverTarget > 0 ? 'critical' : a.waiting > 0 ? 'warning' : 'calm'}
@@ -93,41 +119,47 @@ export function AttentionRow({
               ? t('waitingMeta', { wait: oldest, count: a.waitingOverTarget })
               : t('waitingNone')
           }
-        />
-      </Link>
-      <Link href="/inbox?filter=unassigned" className={TILE_CLASS}>
+        />,
+      )}
+      {tile(
+        'unassigned',
         <TileBody
           icon={UserPlus}
           tone={a.unassigned > 0 ? 'warning' : 'calm'}
           value={a.unassigned}
           label={t('unassigned')}
           meta={t('onlineNow', { count: onlineCount })}
-        />
-      </Link>
-      <Link href="/inbox?filter=expiring" className={TILE_CLASS}>
+        />,
+      )}
+      {tile(
+        'expiring',
         <TileBody
           icon={Clock}
           tone={a.windowsClosing > 0 ? 'serious' : 'calm'}
           value={a.windowsClosing}
           label={t('closing')}
           meta={t('closingMeta')}
-        />
-      </Link>
-      <button type="button" className={TILE_CLASS} onClick={() => setFailedOpen(true)}>
-        <TileBody
-          icon={AlertTriangle}
-          tone={a.failed > 0 ? 'critical' : 'calm'}
-          value={a.failed}
-          label={t('failed')}
-          meta={t('failedMeta')}
-        />
-      </button>
-      <FailedMessagesDialog
-        open={failedOpen}
-        onOpenChange={setFailedOpen}
-        messages={a.failedMessages}
-        total={a.failed}
-      />
+        />,
+      )}
+      {showFailed ? (
+        <>
+          <button type="button" className={TILE_CLASS} onClick={() => setFailedOpen(true)}>
+            <TileBody
+              icon={AlertTriangle}
+              tone={a.failed > 0 ? 'critical' : 'calm'}
+              value={a.failed}
+              label={t('failed')}
+              meta={t('failedMeta')}
+            />
+          </button>
+          <FailedMessagesDialog
+            open={failedOpen}
+            onOpenChange={setFailedOpen}
+            messages={a.failedMessages}
+            total={a.failed}
+          />
+        </>
+      ) : null}
     </div>
   )
 }

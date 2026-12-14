@@ -1,3 +1,4 @@
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getT } from '@/lib/i18n/translate'
@@ -19,7 +20,7 @@ const t = getT('Api')
  * Limited to the 50 most recent runs. Pagination can come later;
  * the dashboard surface here is for debugging, not heavy querying.
  */
-export async function GET(
+async function GETHandler(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -87,3 +88,5 @@ export async function GET(
     events,
   })
 }
+
+export const GET = withTenant(GETHandler)

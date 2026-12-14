@@ -3,6 +3,9 @@ import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages, getTranslations } from 'next-intl/server';
 import { Inter } from "next/font/google";
 import Script from "next/script";
+import { headers } from "next/headers";
+import { notFound } from "next/navigation";
+import { hostFromHeaders, tenantForHost } from "@/lib/tenant/config";
 import "./globals.css";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { ThemedToaster } from "@/components/themed-toaster";
@@ -91,6 +94,9 @@ export default async function RootLayout({
 }>) {
   const locale = await getLocale();
   const messages = await getMessages();
+  const headerStore = await headers();
+  const tenant = tenantForHost(hostFromHeaders((n) => headerStore.get(n)));
+  if (!tenant) notFound();
 
   return (
     <html
@@ -108,6 +114,7 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <head>
+        <meta name="wacrm-schema" content={tenant.schema} />
         <Script
           id="theme-boot"
           strategy="beforeInteractive"

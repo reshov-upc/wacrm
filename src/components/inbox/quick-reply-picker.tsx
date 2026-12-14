@@ -31,12 +31,15 @@ export function QuickReplyPicker({
 }: QuickReplyPickerProps) {
   const t = useTranslations("Inbox.composer");
   const [items, setItems] = useState<QuickReply[]>([]);
-  const [loading, setLoading] = useState(false);
+  // Done = the fetch finished, so "nothing here" is only said after that.
+  const [repliesDone, setRepliesDone] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setRepliesDone(false);
+      return;
+    }
     let cancelled = false;
-    setLoading(true);
     void (async () => {
       try {
         const res = await fetch("/api/quick-replies", { cache: "no-store" });
@@ -45,7 +48,7 @@ export function QuickReplyPicker({
           setItems((data.quick_replies as QuickReply[]) ?? []);
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setRepliesDone(true);
       }
     })();
     return () => {
@@ -60,7 +63,7 @@ export function QuickReplyPicker({
           <DialogTitle>{t("quickReplies")}</DialogTitle>
         </DialogHeader>
         <div className="max-h-[60vh] overflow-y-auto">
-          {loading ? (
+          {!repliesDone ? (
             <div className="flex justify-center py-8">
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>

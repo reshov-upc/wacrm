@@ -12,6 +12,7 @@
 //   phase: "agent/viewer sees names only".
 // ============================================================
 
+import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from "next/server";
 
 import { getCurrentAccount, toErrorResponse } from "@/lib/auth/account";
@@ -30,7 +31,7 @@ interface ProfileRow {
   created_at: string;
 }
 
-export async function GET() {
+async function GETHandler() {
   try {
     const ctx = await getCurrentAccount();
 
@@ -74,3 +75,5 @@ export async function GET() {
     return toErrorResponse(err);
   }
 }
+
+export const GET = withTenant(GETHandler)
