@@ -19,7 +19,7 @@ const EXPIRING_WITHIN_MS = 2 * 60 * 60 * 1000;
 export function parseInboxFilter(raw: string | null | undefined): InboxFilter {
   return (INBOX_FILTERS as readonly string[]).includes(raw ?? "")
     ? (raw as InboxFilter)
-    : "all";
+    : "unread";
 }
 
 export function isAwaitingReply(c: Conversation): boolean {

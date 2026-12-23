@@ -440,7 +440,7 @@ html[data-theme="rose"] {
 .wa-embed .wa-tab { flex: none; padding: 5px 14px; border: 1px solid #d1d7db; border-radius: 9999px; color: #54656f; text-transform: none; font-size: 0.9375rem; font-weight: 500; letter-spacing: 0; }
 .wa-embed .wa-tab[data-active="true"] { background: #d9fdd3; border-color: #d9fdd3; color: #0a6b3d; }
 .wa-embed .wa-tab .wa-badge { background: #25d366; color: #fff; }
-.wa-embed .wa-filters { flex-wrap: nowrap; overflow-x: auto; gap: 8px; padding: 4px 0 8px; scrollbar-width: none; }
+.wa-embed .wa-filters { flex-wrap: nowrap; overflow-x: auto; gap: 10px; padding: 10px 0 8px; scrollbar-width: none; }
 .wa-embed .wa-filters::-webkit-scrollbar { display: none; }
 .wa-embed .wa-chip { flex: none; background: #fff; border: 1px solid #d1d7db; border-radius: 9999px; color: #54656f; height: 32px; padding: 0 14px; font-size: 0.9375rem; font-weight: 500; white-space: nowrap; }
 .wa-embed .wa-chip:hover { background: #f0f2f5; }
