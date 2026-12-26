@@ -473,8 +473,8 @@ html[data-theme="rose"] {
 }
 
 /* attach popup (portaled to <body>, so keyed off <html data-wa>) */
-html[data-wa] .wa-attach { padding: 6px 12px; font-size: 0.9375rem; color: #111b21; border-radius: 8px; }
-html[data-wa] .wa-attach svg { box-sizing: content-box; width: 20px; height: 20px; padding: 9px; margin-right: 14px; border-radius: 9999px; color: #fff; }
+html[data-wa] .wa-attach { padding: 4px 10px 4px 6px; font-size: 0.875rem; color: #111b21; border-radius: 8px; }
+html[data-wa] .wa-attach svg { box-sizing: content-box; width: 16px; height: 16px; padding: 6px; margin-right: 4px; border-radius: 9999px; color: #fff; }
 html[data-wa] .wa-attach-doc svg { background: #7f66ff; }
 html[data-wa] .wa-attach-photo svg { background: #007bfc; }
 html[data-wa] .wa-attach-video svg { background: #ff2e74; }
