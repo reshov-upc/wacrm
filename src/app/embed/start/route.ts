@@ -8,7 +8,7 @@ import { resolveEmbedConversationId } from '@/lib/embed/resolve'
 import { ensureAgent, EmbedAgentError } from '@/lib/embed/agents'
 import { SendMessageError } from '@/lib/whatsapp/send-message'
 import { TtlCache } from '@/lib/embed/ttl-cache'
-import { EMBED_COOKIE, embedCookieAttributes } from '@/lib/embed/frame-cookies'
+import { EMBED_COOKIE, EMBED_SESSION, embedCookieAttributes, embedCookieValue } from '@/lib/embed/frame-cookies'
 
 // Agents already set up in a tenant (key: schema:email:scope), and the chat
 // for each phone (key: schema:account:phone). Every Supabase round trip here
@@ -108,14 +108,13 @@ export async function GET(request: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      // The frame's own session, apart from the dashboard's (see frame-cookies.ts).
+      // Partitioned (CHIPS) keeps the cookie working where plain
+      // third-party cookies are being phased out.
+      cookieOptions: { name: EMBED_SESSION, httpOnly: true, ...cookieAttributes },
       cookies: {
         getAll: () => request.cookies.getAll(),
-        setAll: (cookies) =>
-          cookies.forEach(({ name, value, options }) =>
-            // Partitioned (CHIPS) keeps the cookie working where plain
-            // third-party cookies are being phased out.
-            response.cookies.set(name, value, { ...options, ...cookieAttributes }),
-          ),
+        setAll: (cookies) => cookies.forEach(({ name, value, options }) => response.cookies.set(name, value, options)),
       },
     },
   )
@@ -151,7 +150,7 @@ export async function GET(request: NextRequest) {
   // whatever a proxy forwards in prod), which can be another tenant's host.
   response.headers.set('Location', `${target.pathname}${target.search}`)
   // Tells every later cookie write in this frame to keep the same attributes (see frame-cookies.ts).
-  response.cookies.set(EMBED_COOKIE, '1', { path: '/', maxAge: 400 * 24 * 60 * 60, ...cookieAttributes })
+  response.cookies.set(EMBED_COOKIE, embedCookieValue(cookieAttributes), { path: '/', maxAge: 400 * 24 * 60 * 60, ...cookieAttributes })
   return response
 }
 

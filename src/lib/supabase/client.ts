@@ -2,7 +2,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getBrowserSchema } from '@/lib/tenant/browser'
-import { EMBED_COOKIE, embedCookieAttributes } from '@/lib/embed/frame-cookies'
+import { createEmbedClient } from '@/lib/supabase/embed-client'
 
 // Singleton instance — one client shared across the whole browser session.
 // Creating multiple clients causes auth-lock contention ("Lock was released
@@ -12,18 +12,14 @@ let browserClient: SupabaseClient | undefined
 export function createClient() {
   if (browserClient) return browserClient
 
-  const client = createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      db: { schema: getBrowserSchema() },
-      // Inside the admin app's frame the session was written by /embed/start with
-      // cross-site attributes; a renewed token must be written the same way or the
-      // browser rejects it (see frame-cookies.ts).
-      ...(typeof document !== 'undefined' && document.cookie.split('; ').some((c) => c.startsWith(`${EMBED_COOKIE}=`))
-        ? { cookieOptions: embedCookieAttributes(location.hostname, location.protocol) }
-        : {}),
-    }
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+  const schema = getBrowserSchema()
+  // The admin app's frames have their own session, which only the server holds.
+  const client = (
+    typeof document !== 'undefined' && location.pathname.startsWith('/embed/')
+      ? createEmbedClient(url, key, schema)
+      : createBrowserClient(url, key, { db: { schema } })
   ) as unknown as SupabaseClient
 
   // During SSR the layout's <meta> isn't readable and this client is
