@@ -1,20 +1,60 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { isEmbedApiPath, isEmbedOnlyUser } from '@/lib/embed/confine'
-import { EMBED_COOKIE, embedCookieAttributes } from '@/lib/embed/frame-cookies'
+import {
+  EMBED_COOKIE,
+  EMBED_SESSION_HEADER,
+  embedSessionOptions,
+  isDashboardSessionCookie,
+  usesEmbedSession,
+} from '@/lib/embed/frame-cookies'
 import { hostFromHeaders } from '@/lib/tenant/config'
 
 export async function middleware(request: NextRequest) {
+  const path = request.nextUrl.pathname
+  // From the header, as `request.cookies` keeps only one cookie per name.
+  const dashboardCookies = (request.headers.get('cookie') ?? '')
+    .split('; ')
+    .map((cookie) => cookie.split('=')[0])
+    .filter(isDashboardSessionCookie)
+  const names = new Set(dashboardCookies)
+  const response = await handle(request)
+  // Frames used to keep their session under the dashboard's cookie name, partitioned. A copy left
+  // behind hides the dashboard's own session (see frame-cookies.ts) and, with the other two, can
+  // make the Cookie header too long for a proxy. Dashboard pages drop it, and so does a frame that
+  // has both. Appended last: setting a cookie through `response.cookies` keeps only one per name.
+  const leftBehind = path.startsWith('/embed/') ? dashboardCookies.length > names.size : !path.startsWith('/api/')
+  if (request.cookies.has(EMBED_COOKIE) && leftBehind) {
+    names.forEach((name) =>
+      response.headers.append('set-cookie', `${name}=; Path=/; Max-Age=0; Secure; SameSite=None; Partitioned`)
+    )
+  }
+  return response
+}
+
+async function handle(request: NextRequest) {
+  // The admin app's frame and the dashboard have separate sessions; route handlers read the choice from the header.
+  const embedSession = usesEmbedSession(
+    request.nextUrl.pathname,
+    request.headers.get('referer'),
+    request.cookies.getAll().map(({ name }) => name)
+  )
+  if (embedSession) request.headers.set(EMBED_SESSION_HEADER, '1')
+  else request.headers.delete(EMBED_SESSION_HEADER)
+
   let supabaseResponse = NextResponse.next({ request })
-  // A session made by /embed/start (the admin app's frame) keeps its cross-site cookie attributes.
-  const embedAttributes = request.cookies.has(EMBED_COOKIE)
-    ? embedCookieAttributes(hostFromHeaders((name) => request.headers.get(name)) ?? '', request.nextUrl.protocol)
-    : null
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      cookieOptions: embedSession
+        ? embedSessionOptions(
+            request.cookies.get(EMBED_COOKIE)?.value,
+            hostFromHeaders((name) => request.headers.get(name)) ?? '',
+            request.nextUrl.protocol
+          )
+        : undefined,
       cookies: {
         getAll() {
           return request.cookies.getAll()
@@ -23,7 +63,7 @@ export async function middleware(request: NextRequest) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
           supabaseResponse = NextResponse.next({ request })
           cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, embedAttributes ? { ...options, ...embedAttributes } : options)
+            supabaseResponse.cookies.set(name, value, options)
           )
         },
       },
@@ -70,7 +110,9 @@ export async function middleware(request: NextRequest) {
       if (!isEmbedApiPath(path)) {
         return withRefreshedCookies(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
       }
-    } else if (!['/embed/', '/auth/'].some((p) => path.startsWith(p))) {
+    } else if (!['/embed/', '/auth/', '/login'].some((p) => path.startsWith(p))) {
+      // /login is left open: with only a dashboard session, /embed/inbox sends them there, and
+      // redirecting again would never end.
       const url = request.nextUrl.clone()
       url.pathname = '/embed/inbox'
       url.search = ''
@@ -84,7 +126,7 @@ export async function middleware(request: NextRequest) {
   // they can accept the invitation in one click. Without this,
   // a forwarded invite link to someone who's already signed in
   // would silently drop them on /dashboard.
-  if (user && (
+  if (user && !isEmbedOnlyUser(user) && (
     request.nextUrl.pathname === '/login' ||
     request.nextUrl.pathname === '/signup' ||
     request.nextUrl.pathname === '/forgot-password'
