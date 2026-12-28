@@ -3,10 +3,25 @@
 //
 // One small provider-agnostic surface so the inbox draft route and the
 // inbound auto-reply bot both talk to `generateReply` without caring
-// whether the account is on OpenAI or Anthropic.
+// which provider the account is on.
 // ============================================================
 
-export type AiProvider = 'openai' | 'anthropic' | 'openai_compatible'
+export type AiProvider = 'openai' | 'anthropic' | 'gemini' | 'openai_compatible'
+
+/** Every provider an account can pick. */
+export const AI_PROVIDERS: readonly AiProvider[] = [
+  'openai',
+  'anthropic',
+  'gemini',
+  'openai_compatible',
+]
+
+export function isAiProvider(value: unknown): value is AiProvider {
+  return AI_PROVIDERS.includes(value as AiProvider)
+}
+
+/** Who turns knowledge-base text into vectors. */
+export type EmbeddingsProvider = 'openai' | 'gemini'
 
 /**
  * Account AI setup, decrypted and ready to use. Produced by
@@ -27,10 +42,13 @@ export interface AiConfig {
    *  agent's `auth.users.id`, or null to leave it unassigned (drop into
    *  the shared queue). */
   handoffAgentId: string | null
-  /** Optional OpenAI-compatible key for embeddings. When set, the
-   *  knowledge base is embedded and semantic retrieval turns on; when
-   *  null, retrieval falls back to lexical full-text search. */
+  /** Key for embeddings. When set, the knowledge base is embedded and
+   *  semantic retrieval turns on; when null, retrieval falls back to
+   *  lexical full-text search. A separately entered key is OpenAI's;
+   *  without one, a Gemini account reuses its chat key. */
   embeddingsApiKey: string | null
+  /** Provider `embeddingsApiKey` belongs to. Defaults to OpenAI. */
+  embeddingsProvider?: EmbeddingsProvider
 }
 
 /** A single conversation turn in the shape both providers accept. */

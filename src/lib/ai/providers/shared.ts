@@ -112,3 +112,20 @@ export function mergeConsecutive(messages: ChatMessage[]): ChatMessage[] {
   }
   return out
 }
+
+/**
+ * Anthropic and Gemini expect strictly alternating roles that begin with
+ * `user`. Merge consecutive turns, then drop any leading assistant turns
+ * (an agent greeting before the customer said anything) so the transcript
+ * always starts on the customer. Guarantees a valid, non-empty payload.
+ */
+export function startOnUserTurn(messages: ChatMessage[]): ChatMessage[] {
+  const merged = mergeConsecutive(messages)
+  while (merged.length > 0 && merged[0].role === 'assistant') {
+    merged.shift()
+  }
+  if (merged.length === 0) {
+    return [{ role: 'user', content: '(The customer has not sent a message yet.)' }]
+  }
+  return merged
+}

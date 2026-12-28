@@ -13,6 +13,7 @@ import type { AiProvider } from './types'
 export const AI_PROVIDER_DEFAULT_MODEL: Record<AiProvider, string> = {
   openai: 'gpt-5.4-mini',
   anthropic: 'claude-haiku-4-5-20251001',
+  gemini: 'gemini-3.5-flash-lite',
   openai_compatible: 'model-id',
 }
 
@@ -43,6 +44,41 @@ export function aiContextMessageLimit(): number {
   return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : DEFAULT_CONTEXT_MESSAGE_LIMIT
 }
 
+/** Time zone the assistant tells time in. Override with `AI_TIMEZONE`. */
+function currentTimeLine(now: Date): string {
+  // Spelled out, 24-hour, with tomorrow's date: smaller models misread
+  // "12:10 am" and count "tomorrow" from the wrong day.
+  const describe = (timeZone: string) => {
+    const day = (date: Date) =>
+      new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeZone }).format(date)
+    const time = new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZone,
+    }).format(now)
+    const hour = Number(time.slice(0, 2))
+    const part =
+      hour < 5
+        ? 'just after midnight, the whole day and evening are still ahead'
+        : hour < 12
+          ? 'morning'
+          : hour < 17
+            ? 'afternoon'
+            : hour < 21
+              ? 'evening'
+              : 'late evening'
+    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000)
+    return `The time now is ${time} (24-hour clock, ${timeZone}), ${part}. Today is ${day(now)}. Tomorrow is ${day(tomorrow)}.`
+  }
+  try {
+    return describe(process.env.AI_TIMEZONE || 'Asia/Kolkata')
+  } catch {
+    // A typo in AI_TIMEZONE must not stop every reply.
+    return describe('UTC')
+  }
+}
+
 /**
  * Build the system prompt shared by draft + auto-reply. The account's
  * own `system_prompt` (business context / persona / tone) is appended
@@ -55,8 +91,10 @@ export function buildSystemPrompt(args: {
   mode: 'draft' | 'auto_reply'
   /** Knowledge-base excerpts retrieved for the current question. */
   knowledge?: string[]
+  /** Defaults to the current time. */
+  now?: Date
 }): string {
-  const { userPrompt, mode, knowledge } = args
+  const { userPrompt, mode, knowledge, now = new Date() } = args
   const parts: string[] = [
     'You are a customer-messaging assistant for a business that uses a WhatsApp CRM. ' +
       'You are shown the recent WhatsApp conversation between the business (assistant) and a customer (user). ' +
@@ -69,7 +107,7 @@ export function buildSystemPrompt(args: {
 
   if (mode === 'auto_reply') {
     parts.push(
-      `You are replying automatically with no human in the loop. If you cannot confidently and safely help — the customer explicitly asks for a human, is upset or complaining, or the request needs information you do not have — reply with exactly ${HANDOFF_SENTINEL} and nothing else. A human agent will then take over. Prefer handing off over guessing.`,
+      `You are replying automatically with no human in the loop. If you cannot confidently and safely help — the customer explicitly asks for a human, is upset or complaining, or the request needs information you do not have — hand off: write one or two short, warm sentences in the customer's language that acknowledge what they said and tell them you are passing this chat to the team, then end with ${HANDOFF_SENTINEL}. A human agent will take over and can read the whole chat, so never ask the customer to repeat or explain anything, or for their number. Do not promise when the team will reply. Whenever you say a person will help, you must include ${HANDOFF_SENTINEL}. Prefer handing off over guessing.`,
     )
   }
 
@@ -80,7 +118,7 @@ export function buildSystemPrompt(args: {
   if (knowledge && knowledge.length > 0) {
     const fallback =
       mode === 'auto_reply'
-        ? `if they don't cover the question, do not guess — reply with exactly ${HANDOFF_SENTINEL} so a human can help`
+        ? `if they don't cover the question, do not guess — hand off with ${HANDOFF_SENTINEL} so a human can help`
         : "if they don't cover the question, don't guess — say you'll check and follow up"
     parts.push(
       'Knowledge base — excerpts from the business\'s own documentation, retrieved for this question. ' +
@@ -90,6 +128,15 @@ export function buildSystemPrompt(args: {
           .join('\n\n---\n\n')}`,
     )
   }
+
+  // Business rules can depend on it ("book before 6 PM for tomorrow").
+  parts.push(currentTimeLine(now))
+
+  // Last on purpose: with a long business context and English excerpts
+  // above, smaller models drift into English unless reminded here.
+  parts.push(
+    "Before you write: match the language AND script of the customer's latest messages. If they wrote in English, reply in English. If they wrote Hindi in Latin letters, reply in Hindi in Latin letters. Never switch language on your own.",
+  )
 
   return parts.join('\n\n')
 }

@@ -2194,6 +2194,7 @@
       "optionalSemanticSearch": "(opcional — habilita a busca semântica na base de conhecimento)",
       "embeddingsHint": "Uma chave da OpenAI usada apenas para gerar embeddings da sua base de conhecimento (text-embedding-3-small){sameKeyText}. Deixe em branco para usar busca por palavras-chave. Apague-a para desativar a busca semântica.",
       "sameKeyText": " — pode ser a mesma chave acima",
+      "embeddingsHintGemini": "Não é necessária com o Gemini: sua chave do Gemini também é usada na busca da base de conhecimento. Se você trocou de provedor, reindexe a base de conhecimento depois de salvar.",
       "behaviour": "Comportamento",
       "behaviourDesc": "Conte ao assistente sobre o seu negócio — produtos, tom, o que ele pode e não pode prometer. Este contexto alimenta tanto os rascunhos quanto as respostas automáticas.",
       "businessContext": "Contexto do negócio e instruções",
@@ -2203,7 +2204,7 @@
       "autoReply": "Responder automaticamente a mensagens recebidas",
       "autoReplyDesc": "O bot responde automaticamente a novas mensagens recebidas (apenas quando nenhum fluxo as trata e nenhum agente está atribuído). Transfere para um humano quando não consegue ajudar.",
       "maxAutoReplies": "Máximo de respostas automáticas por conversa",
-      "maxAutoRepliesDesc": "Após esta quantidade de respostas do bot em uma mesma conversa, o bot fica em silêncio.",
+      "maxAutoRepliesDesc": "Após esta quantidade de respostas do bot em uma mesma conversa, o bot avisa o cliente e passa a conversa para a sua equipe.",
       "handoffTo": "Transferir para",
       "handoffToDesc": "Quando o bot não consegue ajudar — ou atinge o limite de respostas — ele pausa e encaminha a conversa para aqui, com uma breve nota do que aconteceu.",
       "handoffQueue": "Fila sem atribuição (qualquer agente pode assumir)",
@@ -2469,6 +2470,7 @@
     "daysAgo": "{count, plural, =1 {há # dia} other {há # dias}}"
   },
   "Handoff": {
+    "customerMessage": "Obrigado por nos contar. Estou passando esta conversa para a nossa equipe agora. Eles podem ver tudo o que você escreveu aqui, então não precisa repetir nada.",
     "summary": "🤖 O agente de IA transferiu a conversa {count, plural, =0 {sem responder} =1 {após # resposta} other {após # respostas}}.",
     "lastMessage": " Última mensagem do cliente: “{message}”"
   },
@@ -2855,7 +2857,7 @@
       "pausedRequired": "paused (booleano) é obrigatório",
       "updateConversationFailed": "Falha ao atualizar a conversa",
       "loadConfigFailed": "Falha ao carregar a configuração de IA",
-      "providerInvalid": "O provedor deve ser \"openai\", \"anthropic\" ou \"openai_compatible\"",
+      "providerInvalid": "O provedor deve ser \"openai\", \"anthropic\", \"gemini\" ou \"openai_compatible\"",
       "baseUrlRequired": "base_url é obrigatório para openai_compatible",
       "baseUrlInvalid": "base_url deve ser uma URL http(s) válida",
       "modelRequired": "O modelo é obrigatório",

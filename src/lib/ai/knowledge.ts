@@ -29,7 +29,7 @@ interface MatchRow {
 export async function ingestDocument(
   db: SupabaseClient,
   accountId: string,
-  config: Pick<AiConfig, 'embeddingsApiKey'>,
+  config: Pick<AiConfig, 'embeddingsApiKey' | 'embeddingsProvider'>,
   documentId: string,
   content: string,
 ): Promise<IngestResult> {
@@ -42,7 +42,10 @@ export async function ingestDocument(
   let embedError: unknown = null
   if (config.embeddingsApiKey && chunks.length > 0) {
     try {
-      embeddings = await embedTexts(config.embeddingsApiKey, chunks)
+      embeddings = await embedTexts(config.embeddingsApiKey, chunks, {
+        provider: config.embeddingsProvider,
+        kind: 'document',
+      })
     } catch (err) {
       embedError = err
     }
@@ -90,7 +93,7 @@ export async function ingestDocument(
 export async function retrieveKnowledge(
   db: SupabaseClient,
   accountId: string,
-  config: Pick<AiConfig, 'embeddingsApiKey'>,
+  config: Pick<AiConfig, 'embeddingsApiKey' | 'embeddingsProvider'>,
   queryText: string,
   k = 5,
 ): Promise<string[]> {
@@ -116,7 +119,10 @@ export async function retrieveKnowledge(
   // Semantic path.
   if (config.embeddingsApiKey) {
     try {
-      const [queryEmbedding] = await embedTexts(config.embeddingsApiKey, [query])
+      const [queryEmbedding] = await embedTexts(config.embeddingsApiKey, [query], {
+        provider: config.embeddingsProvider,
+        kind: 'query',
+      })
       if (queryEmbedding) {
         const { data, error } = await db.rpc('match_ai_knowledge_semantic', {
           p_account_id: accountId,

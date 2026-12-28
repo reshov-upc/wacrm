@@ -74,7 +74,7 @@ async function POSTHandler(request: Request) {
       )
     }
 
-    const { key: embeddingsApiKey, corrupt } = await loadEmbeddingsKey(
+    const { key: embeddingsApiKey, provider: embeddingsProvider, corrupt } = await loadEmbeddingsKey(
       supabase,
       accountId,
     )
@@ -83,7 +83,7 @@ async function POSTHandler(request: Request) {
       ingest = await ingestDocument(
         supabase,
         accountId,
-        { embeddingsApiKey },
+        { embeddingsApiKey, embeddingsProvider },
         doc.id,
         content,
       )
