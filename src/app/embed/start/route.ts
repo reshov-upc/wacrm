@@ -13,7 +13,7 @@ import { EMBED_COOKIE, EMBED_SESSION, embedCookieAttributes, embedCookieValue } 
 // Agents already set up in a tenant (key: schema:email:scope), and the chat
 // for each phone (key: schema:account:phone). Every Supabase round trip here
 // costs a few hundred ms, so repeat opens skip them for ten minutes.
-const knownAgents = new TtlCache<{ userId: string; accountId: string }>(10 * 60 * 1000)
+const knownAgents = new TtlCache<{ userId: string; accountId: string; scope?: InboxScope }>(10 * 60 * 1000)
 const knownChats = new TtlCache<string>(10 * 60 * 1000)
 // A session that still has this long to live is reused instead of signing in again.
 const MIN_SESSION_LEFT_MS = 10 * 60 * 1000
@@ -51,12 +51,16 @@ export async function GET(request: NextRequest) {
 
   const admin = adminClientForSchema(tenant.schema)
   let accountId: string
+  let scope = claims.scope
   try {
     // An agent opens many chats in a row: after the first, skip the profile /
     // scope / login checks for a while. A changed scope is a different key.
-    ;({ accountId } = await knownAgents.getOrLoad(`${tenant.schema}:${claims.email}:${claims.scope}`, () =>
+    const agent = await knownAgents.getOrLoad(`${tenant.schema}:${claims.email}:${claims.scope}`, () =>
       ensureAgent(admin, claims, tenant),
-    ))
+    )
+    accountId = agent.accountId
+    // An owner or admin keeps full access whatever the token asks for.
+    scope = agent.scope ?? claims.scope
   } catch (err) {
     if (err instanceof EmbedAgentError) {
       return new NextResponse(err.message, { status: err.status })
@@ -121,7 +125,7 @@ export async function GET(request: NextRequest) {
   const signIn = async (): Promise<boolean> => {
     // The frame still holds a session for this agent and scope: no new sign-in needed.
     const { data } = await supabase.auth.getSession()
-    if (data.session && sessionFits(data.session.access_token, claims.email, claims.scope)) return true
+    if (data.session && sessionFits(data.session.access_token, claims.email, scope)) return true
     return oneAtATime(claims.email, async () => {
       const { data: link, error: linkError } = await admin.auth.admin.generateLink({
         type: 'magiclink',

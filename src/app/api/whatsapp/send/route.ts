@@ -189,9 +189,12 @@ async function POSTHandler(request: Request) {
         senderId: userId,
       }, { defer: after })
 
-      scheduleLateReplyCheck(conversationId)
-      const sentIn = { conversationId, userId }
-      after(async () => claimUnownedChat({ ...sentIn, accountId: await account }))
+      const sentIn = conversationId
+      after(async () => {
+        const accountId = await account
+        await claimUnownedChat({ accountId, conversationId: sentIn, userId })
+        await scheduleLateReplyCheck(accountId, sentIn)
+      })
 
       return NextResponse.json({
         success: true,

@@ -4,10 +4,10 @@ import { useState, useEffect, useCallback } from "react";
 import { Sparkles, Hand, Undo2, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAuth } from "@/hooks/use-auth";
 import { fetchAiAccountStatus } from "@/lib/ai/account-status-cache";
-import { PERSON_QUIET_HOURS } from "@/lib/ai/person-quiet";
+import { DEFAULT_QUIET_MINUTES, formatQuietTime } from "@/lib/ai/person-quiet";
 
 interface AiThreadBannerProps {
   conversationId: string;
@@ -46,8 +46,10 @@ export function AiThreadBanner({
   onChange,
 }: AiThreadBannerProps) {
   const t = useTranslations("Inbox.aiBanner");
+  const locale = useLocale();
   const { accountId } = useAuth();
   const [autoReplyOn, setAutoReplyOn] = useState<boolean | null>(null);
+  const [quietMinutes, setQuietMinutes] = useState(DEFAULT_QUIET_MINUTES);
   const [busy, setBusy] = useState(false);
   // Optimistic local mirror of the pause flag so the banner flips
   // instantly on click; re-seeds whenever the thread (or its server
@@ -58,7 +60,11 @@ export function AiThreadBanner({
   useEffect(() => {
     if (!accountId) return;
     let alive = true;
-    fetchAiAccountStatus(accountId).then((s) => alive && setAutoReplyOn(s.autoReplyOn));
+    fetchAiAccountStatus(accountId).then((s) => {
+      if (!alive) return;
+      setAutoReplyOn(s.autoReplyOn);
+      if (s.quietMinutes) setQuietMinutes(s.quietMinutes);
+    });
     return () => {
       alive = false;
     };
@@ -102,7 +108,7 @@ export function AiThreadBanner({
       <Banner tone={handoffSummary ? "waiting" : "muted"}>
         <div className="min-w-0 flex-1">
           <p className="font-medium text-foreground">
-            {handoffSummary ? t("waitingTitle") : t("handlingTitle", { hours: PERSON_QUIET_HOURS })}
+            {handoffSummary ? t("waitingTitle") : t("handlingTitle", { time: formatQuietTime(quietMinutes, locale) })}
           </p>
           {handoffSummary && (
             <p className="truncate text-muted-foreground" title={handoffSummary}>

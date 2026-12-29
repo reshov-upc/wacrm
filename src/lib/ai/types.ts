@@ -42,6 +42,8 @@ export interface AiConfig {
    *  agent's `auth.users.id`, or null to leave it unassigned (drop into
    *  the shared queue). */
   handoffAgentId: string | null
+  /** How long auto-reply stays out after a person's last message. */
+  personQuietMinutes?: number
   /** Key for embeddings. When set, the knowledge base is embedded and
    *  semantic retrieval turns on; when null, retrieval falls back to
    *  lexical full-text search. A separately entered key is OpenAI's;

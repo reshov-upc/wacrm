@@ -70,7 +70,7 @@ async function setScope(db: SupabaseClient, userId: string, scope: InboxScope) {
 }
 
 async function profileFor(db: SupabaseClient, email: string) {
-  const { data } = await db.from('profiles').select('user_id, account_id').eq('email', email).maybeSingle()
+  const { data } = await db.from('profiles').select('user_id, account_id, account_role').eq('email', email).maybeSingle()
   return data
 }
 
@@ -79,6 +79,10 @@ async function profileFor(db: SupabaseClient, email: string) {
  * sure they are in the shared account, and stamp their inbox scope into
  * app_metadata (server-only; it ends up in the JWT the database rules read).
  *
+ * The account's owner and admins always keep scope 'all': limiting them here
+ * would also shut them out of the dashboard and its settings, as both share
+ * one login. `scope` in the result is set when it differs from the asked one.
+ *
  * Refuses (409) an email that already belongs to a different wacrm account,
  * so the embed can never take over a real user on the shared project.
  */
@@ -86,7 +90,7 @@ export async function ensureAgent(
   db: SupabaseClient,
   { email, name, scope }: { email: string; name?: string; scope: InboxScope },
   tenant: Tenant,
-): Promise<{ userId: string; accountId: string }> {
+): Promise<{ userId: string; accountId: string; scope?: InboxScope }> {
   const accountId = await sharedAccountId(db, tenant)
   let profile = await profileFor(db, email)
 
@@ -149,12 +153,13 @@ export async function ensureAgent(
   }
 
   // Existing member (earlier tap, or invited from wacrm): keep the scope current.
-  await setScope(db, profile.user_id, scope)
+  const kept: InboxScope = ['owner', 'admin'].includes(profile.account_role) ? 'all' : scope
+  await setScope(db, profile.user_id, kept)
   const { data } = await db.auth.admin.getUserById(profile.user_id)
-  if (data.user?.app_metadata?.inbox_scope !== scope) {
+  if (data.user?.app_metadata?.inbox_scope !== kept) {
     await db.auth.admin.updateUserById(profile.user_id, {
-      app_metadata: { ...data.user?.app_metadata, inbox_scope: scope },
+      app_metadata: { ...data.user?.app_metadata, inbox_scope: kept },
     })
   }
-  return { userId: profile.user_id, accountId }
+  return { userId: profile.user_id, accountId, ...(kept !== scope && { scope: kept }) }
 }

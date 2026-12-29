@@ -1,12 +1,12 @@
 import { supabaseAdmin } from './admin-client'
 import { dispatchInboundToAiReply, lastPersonMessage } from './auto-reply'
-import { PERSON_QUIET_HOURS } from './person-quiet'
 import { currentTenant, forEachTenant, runInTenant } from '@/lib/tenant/context'
 
 // ============================================================
 // One look at a chat when its quiet time is over.
 //
-// The bot stays out for PERSON_QUIET_HOURS after a person's message. If the
+// The bot stays out for a set time after a person's message
+// (ai_configs.person_quiet_minutes). If the
 // customer asked something in that time and nobody answered, no new message
 // arrives to wake the bot, so the question would stay open. A timer per chat
 // (no polling) checks once: anything unanswered is answered, else nothing is
@@ -17,7 +17,7 @@ import { currentTenant, forEachTenant, runInTenant } from '@/lib/tenant/context'
 // ============================================================
 
 // A little after the quiet time, so the row's own timestamp has passed it too.
-const CHECK_AFTER_MS = PERSON_QUIET_HOURS * 60 * 60 * 1000 + 30_000
+const MARGIN_MS = 30_000
 /** WhatsApp takes free-form replies for 24 h after the customer's message. */
 const WINDOW_MS = 24 * 60 * 60 * 1000
 const MEDIA_TYPES = ['image', 'audio', 'video', 'document']
@@ -37,7 +37,27 @@ function isOnlyThanks(text: string | null): boolean {
 const timers = new Map<string, NodeJS.Timeout>()
 
 /** Call when a person has sent a message. Their next message moves the check. */
-export function scheduleLateReplyCheck(conversationId: string, delayMs = CHECK_AFTER_MS): void {
+export async function scheduleLateReplyCheck(accountId: string, conversationId: string): Promise<void> {
+  try {
+    const quietMs = await loadQuietMs(accountId)
+    if (quietMs !== null) setTimer(conversationId, quietMs + MARGIN_MS)
+  } catch (err) {
+    console.error('[ai late-reply] scheduling failed:', err)
+  }
+}
+
+/** The account's quiet time, or null when it has no AI set up. */
+async function loadQuietMs(accountId: string): Promise<number | null> {
+  const { data, error } = await supabaseAdmin()
+    .from('ai_configs')
+    .select('person_quiet_minutes')
+    .eq('account_id', accountId)
+    .maybeSingle()
+  if (error) throw error
+  return data ? data.person_quiet_minutes * 60_000 : null
+}
+
+function setTimer(conversationId: string, delayMs: number): void {
   const tenant = currentTenant()
   const key = `${tenant.schema}:${conversationId}`
   clearTimeout(timers.get(key))
@@ -61,7 +81,14 @@ async function answerIfUnanswered(conversationId: string): Promise<void> {
     if (!conv || !conv.ai_autoreply_disabled || conv.ai_handoff_summary) return
 
     const person = await lastPersonMessage(db, conversationId)
-    if (!person) return
+    const quietMs = await loadQuietMs(conv.account_id)
+    if (!person || quietMs === null) return
+    // Too early: the quiet time was made longer, or a restart set this timer.
+    const left = person.at + quietMs - Date.now()
+    if (left > 0) {
+      setTimer(conversationId, left + MARGIN_MS)
+      return
+    }
     const since = Math.max(person.at, Date.now() - WINDOW_MS)
     const { data: unanswered, error } = await db
       .from('messages')
@@ -108,10 +135,9 @@ export async function restoreLateReplyChecks(): Promise<void> {
         .gt('last_inbound_at', new Date(Date.now() - WINDOW_MS).toISOString())
         .limit(500)
       if (error) throw error
-      for (const { id } of data ?? []) {
-        const person = await lastPersonMessage(db, id)
-        if (person) scheduleLateReplyCheck(id, Math.max(person.at + CHECK_AFTER_MS - Date.now(), 30_000))
-      }
+      // Each check works out what is left of its chat's quiet time. Spread
+      // out, so a restart doesn't ask the provider for many replies at once.
+      data?.forEach(({ id }, i) => setTimer(id, MARGIN_MS + i * 3_000))
     } catch (err) {
       console.error(`[ai late-reply] restoring checks failed for ${tenant.schema}:`, err)
     }

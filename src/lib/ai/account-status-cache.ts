@@ -1,5 +1,7 @@
 export interface AiAccountStatus {
   autoReplyOn: boolean
+  /** How long the bot stays out after a person's message. */
+  quietMinutes?: number
 }
 
 export const AI_ACCOUNT_STATUS_TTL_MS = 30_000
@@ -24,6 +26,7 @@ export async function fetchAiAccountStatus(
     const j = await res.json()
     const status = {
       autoReplyOn: !!(j?.configured && j?.is_active && j?.auto_reply_enabled),
+      quietMinutes: j?.person_quiet_minutes,
     }
     statusCache.set(accountId, { status, expiresAt: now() + AI_ACCOUNT_STATUS_TTL_MS })
     return status

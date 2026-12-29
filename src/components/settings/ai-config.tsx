@@ -24,13 +24,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { SettingsPanelHead } from './settings-panel-head';
 import { AiKnowledgeCard } from './ai-knowledge';
 import { AI_PROVIDER_DEFAULT_MODEL } from '@/lib/ai/defaults';
+import { DEFAULT_QUIET_MINUTES, QUIET_MINUTES_OPTIONS, formatQuietTime } from '@/lib/ai/person-quiet';
 import type { AiProvider } from '@/lib/ai/types';
 import type { AccountMember } from '@/types';
 import { fetchAccountMembers, memberLabel } from '@/lib/account/members';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { invalidateAiAccountStatus } from '@/lib/ai/account-status-cache';
 
 const MASKED_KEY = '••••••••••••••••';
@@ -56,6 +65,7 @@ export function AiConfig() {
   const { accountId, accountRole, profileLoading } = useAuth();
   const canEdit = accountRole ? canEditSettings(accountRole) : false;
   const t = useTranslations('Settings.aiConfig');
+  const locale = useLocale();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -76,6 +86,11 @@ export function AiConfig() {
   const [systemPrompt, setSystemPrompt] = useState('');
   const [isActive, setIsActive] = useState(false);
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
+  // What the server has, as opposed to unsaved edits in the form.
+  const [live, setLive] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [confirmLive, setConfirmLive] = useState(false);
+  const [quietMinutes, setQuietMinutes] = useState(DEFAULT_QUIET_MINUTES);
   const [maxPerConversation, setMaxPerConversation] = useState(10);
   // Empty string = leave unassigned (shared queue).
   const [handoffAgentId, setHandoffAgentId] = useState('');
@@ -104,6 +119,8 @@ export function AiConfig() {
         setSystemPrompt(data.system_prompt ?? '');
         setIsActive(data.is_active);
         setAutoReplyEnabled(data.auto_reply_enabled);
+        setLive(data.is_active && data.auto_reply_enabled);
+        setQuietMinutes(data.person_quiet_minutes ?? DEFAULT_QUIET_MINUTES);
         setMaxPerConversation(data.auto_reply_max_per_conversation ?? 10);
         setHandoffAgentId(data.handoff_agent_id ?? '');
         setHasStoredKey(Boolean(data.has_key));
@@ -154,7 +171,9 @@ export function AiConfig() {
     embeddings_api_key: embeddingsKeyPayload(),
     system_prompt: systemPrompt.trim() || null,
     is_active: isActive,
-    auto_reply_enabled: autoReplyEnabled,
+    // Off with the assistant, so turning that on again doesn't go live by surprise.
+    auto_reply_enabled: isActive && autoReplyEnabled,
+    person_quiet_minutes: quietMinutes,
     auto_reply_max_per_conversation: maxPerConversation,
     handoff_agent_id: handoffAgentId || null,
   });
@@ -217,6 +236,33 @@ export function AiConfig() {
     }
   };
 
+  // Acts at once, without Save, and leaves unsaved edits in the form alone.
+  const switchLive = async (on: boolean) => {
+    setConfirmLive(false);
+    setSwitching(true);
+    try {
+      const res = await fetch('/api/ai/autoreply', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ on }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        invalidateAiAccountStatus();
+        setLive(on);
+        setAutoReplyEnabled(on);
+        if (on) setIsActive(true);
+        toast.success(on ? t('liveOn') : t('liveOff'));
+      } else {
+        toast.error(data.error ?? t('saveFailed'));
+      }
+    } catch {
+      toast.error(t('saveFailed'));
+    } finally {
+      setSwitching(false);
+    }
+  };
+
   const handleRemove = async () => {
     setRemoving(true);
     try {
@@ -234,6 +280,7 @@ export function AiConfig() {
         setEmbeddingsKeyEdited(false);
         setIsActive(false);
         setAutoReplyEnabled(false);
+        setLive(false);
         setSystemPrompt('');
         setHandoffAgentId('');
       } else {
@@ -257,6 +304,7 @@ export function AiConfig() {
   }
 
   const disabled = !canEdit || saving;
+  const handoffMember = members.find((m) => m.user_id === handoffAgentId);
 
   return (
     <div>
@@ -272,6 +320,40 @@ export function AiConfig() {
       )}
 
       <div className="space-y-6">
+        <Card className={live ? 'border-primary/50 bg-primary/5' : undefined}>
+          <CardContent className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-base font-semibold text-foreground">
+                {live ? t('liveTitleOn') : t('liveTitleOff')}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {!configured ? t('liveNeedsSetup') : live ? t('liveDescOn') : t('liveDescOff')}
+              </p>
+            </div>
+            <Switch
+              aria-label={t('liveSwitch')}
+              checked={live}
+              onCheckedChange={(on) => (on ? setConfirmLive(true) : void switchLive(false))}
+              disabled={disabled || switching || !configured}
+            />
+          </CardContent>
+        </Card>
+
+        <Dialog open={confirmLive} onOpenChange={setConfirmLive}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{t('liveConfirmTitle')}</DialogTitle>
+              <DialogDescription>{t('liveConfirmDesc')}</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setConfirmLive(false)}>
+                {t('cancel')}
+              </Button>
+              <Button onClick={() => void switchLive(true)}>{t('liveConfirm')}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -455,22 +537,6 @@ export function AiConfig() {
               />
             </div>
 
-            <div className="flex items-center justify-between gap-4 rounded-md border border-border p-3">
-              <div>
-                <p className="text-sm font-medium text-foreground">
-                  {t('autoReply')}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {t('autoReplyDesc')}
-                </p>
-              </div>
-              <Switch
-                checked={autoReplyEnabled}
-                onCheckedChange={setAutoReplyEnabled}
-                disabled={disabled || !isActive}
-              />
-            </div>
-
             <div className="flex items-center justify-between gap-4">
               <div>
                 <Label htmlFor="ai-max">{t('maxAutoReplies')}</Label>
@@ -489,9 +555,34 @@ export function AiConfig() {
                     Math.min(20, Math.max(1, Number(e.target.value) || 1)),
                   )
                 }
-                disabled={disabled || !autoReplyEnabled}
+                disabled={disabled}
                 className="w-20"
               />
+            </div>
+
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <Label htmlFor="ai-quiet">{t('quietTime')}</Label>
+                <p className="text-xs text-muted-foreground">
+                  {t('quietTimeDesc')}
+                </p>
+              </div>
+              <Select
+                value={String(quietMinutes)}
+                onValueChange={(v) => setQuietMinutes(Number(v) || DEFAULT_QUIET_MINUTES)}
+                disabled={disabled}
+              >
+                <SelectTrigger id="ai-quiet" className="shrink-0">
+                  <SelectValue>{formatQuietTime(quietMinutes, locale)}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {QUIET_MINUTES_OPTIONS.map((m) => (
+                    <SelectItem key={m} value={String(m)}>
+                      {formatQuietTime(m, locale)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="space-y-2">
@@ -504,10 +595,12 @@ export function AiConfig() {
                 onValueChange={(v) =>
                   setHandoffAgentId(!v || v === HANDOFF_QUEUE ? '' : v)
                 }
-                disabled={disabled || !autoReplyEnabled}
+                disabled={disabled}
               >
                 <SelectTrigger id="ai-handoff">
-                  <SelectValue />
+                  <SelectValue>
+                    {handoffMember ? memberLabel(handoffMember) : t('handoffQueue')}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={HANDOFF_QUEUE}>

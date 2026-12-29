@@ -4,7 +4,7 @@ import { buildConversationContext } from './context'
 import { retrieveKnowledge } from './knowledge'
 import { generateReply } from './generate'
 import { HANDOFF_SENTINEL, buildSystemPrompt } from './defaults'
-import { PERSON_QUIET_HOURS } from './person-quiet'
+import { DEFAULT_QUIET_MINUTES } from './person-quiet'
 import { buildHandoffSummary } from './handoff'
 import { logAiUsage } from './usage'
 import { latestUserMessage } from './query'
@@ -48,7 +48,8 @@ const LATE_RULE =
 
 /** A person's last message older than this no longer shapes the bot's replies. */
 const PERSON_CONTEXT_MS = 14 * 24 * 60 * 60 * 1000
-const PERSON_QUIET_MS = PERSON_QUIET_HOURS * 60 * 60 * 1000
+/** The reply cap starts again when nobody has replied here for this long. */
+const CAP_RESET_MS = 2 * 60 * 60 * 1000
 
 /**
  * AI auto-reply for a freshly-arrived inbound message.
@@ -62,14 +63,14 @@ const PERSON_QUIET_MS = PERSON_QUIET_HOURS * 60 * 60 * 1000
  *   - AI off / auto-reply disabled for the account
  *   - a human agent is assigned (they own the thread)
  *   - the thread was handed over or taken over and no person has replied yet
- *   - a person replied here in the last PERSON_QUIET_HOURS; after that the
+ *   - a person replied here within the account's quiet time; after that the
  *     bot answers again, with a fresh reply count
  *   - there's nothing to reply to
  *
  * Reaching the per-conversation reply cap, a photo or voice note, and a
  * failed LLM call are not silent: the thread is handed to a human, like when
  * the model asks for a handoff. The cap counts replies in one sitting: it
- * starts again after a quiet PERSON_QUIET_HOURS.
+ * starts again after two hours without a reply.
  *
  * The 24h WhatsApp session window is inherently open here — we're
  * reacting to a customer message that just landed — so no separate
@@ -119,12 +120,13 @@ export async function dispatchInboundToAiReply(
     if (convErr || !conv) return
 
     const person = await lastPersonMessage(db, conversationId)
+    const quietMs = (config.personQuietMinutes ?? DEFAULT_QUIET_MINUTES) * 60_000
     let replyCount: number = conv.ai_reply_count ?? 0
     if (conv.ai_autoreply_disabled) {
       // The note stays until a person replies, so with one the customer is
       // still waiting for a person: the bot must not step back in.
       if (conv.ai_handoff_summary) return
-      if (!person || Date.now() - person.at < PERSON_QUIET_MS) return
+      if (!person || Date.now() - person.at < quietMs) return
       if (!(await resumeAfterPerson(db, conversationId))) return
       replyCount = 0
     } else if (conv.assigned_agent_id) {
@@ -132,7 +134,7 @@ export async function dispatchInboundToAiReply(
     } else if (
       replyCount > 0 &&
       conv.last_reply_at &&
-      Date.now() - new Date(conv.last_reply_at).getTime() > PERSON_QUIET_MS
+      Date.now() - new Date(conv.last_reply_at).getTime() > CAP_RESET_MS
     ) {
       const { error } = await db
         .from('conversations')
