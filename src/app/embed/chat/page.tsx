@@ -8,6 +8,7 @@ import { CONVERSATION_SELECT, normalizeConversation } from "@/lib/inbox/conversa
 import { useRealtime } from "@/hooks/use-realtime";
 import { EmbedLoading } from "@/components/embed/embed-loading";
 import { PendingChat } from "@/components/embed/pending-chat";
+import type { AiStatePatch } from "@/components/inbox/ai-thread-banner";
 import { MessageThread } from "@/components/inbox/message-thread";
 import {
   applyMessageUpdate,
@@ -576,6 +577,11 @@ function ChatThread({
     [],
   );
 
+  const handleAiState = useCallback(
+    (_id: string, patch: AiStatePatch) => setConversation((prev) => (prev ? { ...prev, ...patch } : prev)),
+    [],
+  );
+
   if (error) {
     return <div className="flex h-full w-full items-center justify-center p-6 text-sm text-muted-foreground">{error}</div>;
   }
@@ -594,6 +600,7 @@ function ChatThread({
       onUpdateMessage={handleUpdate}
       onStatusChange={handleStatus}
       onAssignChange={handleAssign}
+      onAiStateChange={handleAiState}
       resyncToken={resyncToken}
       onRefresh={() => setResyncToken((n) => n + 1)}
       keepMessagesWhileLoading={initial !== null || created}

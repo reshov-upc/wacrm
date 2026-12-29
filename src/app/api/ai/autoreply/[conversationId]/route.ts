@@ -109,7 +109,7 @@ async function POSTHandler(request: Request, { params }: Params) {
 
     if (paused) await claimUnownedChat({ accountId, conversationId, userId })
 
-    return NextResponse.json({ success: true, paused })
+    return NextResponse.json({ success: true, paused, handoff_summary: update.ai_handoff_summary ?? null })
   } catch (err) {
     return toErrorResponse(err)
   }

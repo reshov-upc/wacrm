@@ -13,6 +13,7 @@ import type { Conversation, Message, Contact, ConversationStatus } from "@/types
 import { useRealtime } from "@/hooks/use-realtime";
 import { ConversationList } from "@/components/inbox/conversation-list";
 import { parseInboxFilter } from "@/lib/inbox/inbox-filters";
+import type { AiStatePatch } from "@/components/inbox/ai-thread-banner";
 import { MessageThread } from "@/components/inbox/message-thread";
 import { ContactSidebar } from "@/components/inbox/contact-sidebar";
 import { toast } from "sonner";
@@ -683,6 +684,19 @@ function InboxPageInner() {
     [activeConversation]
   );
 
+  const handleAiStateChange = useCallback(
+    (conversationId: string, patch: AiStatePatch) => {
+      setConversations((prev) =>
+        prev.map((c) => (c.id === conversationId ? { ...c, ...patch } : c))
+      );
+      // The reply may land after another chat was opened.
+      setActiveConversation((prev) =>
+        prev?.id === conversationId ? { ...prev, ...patch } : prev
+      );
+    },
+    []
+  );
+
   // On mobile (<lg) we show a SINGLE pane — either the list or the
   // thread — rather than cramming both side-by-side. Selecting a
   // conversation slides the thread in; the thread's back button pops
@@ -833,6 +847,7 @@ function InboxPageInner() {
             onUpdateMessage={handleUpdateMessage}
             onStatusChange={handleStatusChange}
             onAssignChange={handleAssignChange}
+            onAiStateChange={handleAiStateChange}
             onBack={handleCloseConversation}
             resyncToken={resyncToken}
             onRefresh={handleManualRefresh}

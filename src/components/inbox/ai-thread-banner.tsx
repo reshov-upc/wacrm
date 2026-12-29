@@ -9,6 +9,13 @@ import { useAuth } from "@/hooks/use-auth";
 import { fetchAiAccountStatus } from "@/lib/ai/account-status-cache";
 import { DEFAULT_QUIET_MINUTES, formatQuietTime } from "@/lib/ai/person-quiet";
 
+export interface AiStatePatch {
+  ai_autoreply_disabled: boolean;
+  ai_handoff_summary: string | null;
+  /** Resuming hands the thread back to the bot, so it is unassigned. */
+  assigned_agent_id?: undefined;
+}
+
 interface AiThreadBannerProps {
   conversationId: string;
   /** `conversations.ai_autoreply_disabled` — bot paused on this thread. */
@@ -22,11 +29,7 @@ interface AiThreadBannerProps {
   /** Called after a successful toggle so the parent can patch its local
    *  conversation state (the realtime UPDATE also arrives, but this keeps
    *  the banner instant). */
-  onChange?: (patch: {
-    ai_autoreply_disabled: boolean;
-    /** Resuming hands the thread back to the bot, so it is unassigned. */
-    assigned_agent_id?: null;
-  }) => void;
+  onChange?: (patch: AiStatePatch) => void;
 }
 
 /**
@@ -85,9 +88,11 @@ export function AiThreadBanner({
           return;
         }
         setPaused(paused);
+        const { handoff_summary } = await res.json().catch(() => ({}));
         onChange?.({
           ai_autoreply_disabled: paused,
-          ...(paused ? {} : { assigned_agent_id: null }),
+          ai_handoff_summary: handoff_summary ?? null,
+          ...(paused ? {} : { assigned_agent_id: undefined }),
         });
         toast.success(paused ? t("tookOver") : t("resumed"));
       } catch {

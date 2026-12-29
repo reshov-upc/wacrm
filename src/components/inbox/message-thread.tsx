@@ -50,7 +50,7 @@ import {
 } from "./message-composer";
 import { deleteAccountMedia } from "@/lib/storage/upload-media";
 import { TemplatePicker } from "./template-picker";
-import { AiThreadBanner } from "./ai-thread-banner";
+import { AiThreadBanner, type AiStatePatch } from "./ai-thread-banner";
 import { buildReplyPreview } from "./reply-quote";
 import {
   renderTemplateBody,
@@ -84,6 +84,9 @@ interface ReplyDraft {
   preview: string;
 }
 
+/** What a person's message does to the bot, as the send route saves it. */
+const PERSON_REPLIED: AiStatePatch = { ai_autoreply_disabled: true, ai_handoff_summary: null };
+
 interface MessageThreadProps {
   conversation: Conversation | null;
   contact: Contact | null;
@@ -97,6 +100,9 @@ interface MessageThreadProps {
     conversationId: string,
     assignedAgentId: string | null,
   ) => void;
+  /** The bot's state in this chat changed from here (a sent message, Take
+   *  over, Resume AI). Shown at once; the realtime UPDATE confirms it. */
+  onAiStateChange: (conversationId: string, patch: AiStatePatch) => void;
   /**
    * On mobile, the thread is shown full-screen with the conversation list
    * hidden. This callback lets the page deselect the active conversation
@@ -189,6 +195,7 @@ export function MessageThread({
   onUpdateMessage,
   onStatusChange,
   onAssignChange,
+  onAiStateChange,
   onBack,
   resyncToken = 0,
   keepMessagesWhileLoading = false,
@@ -630,6 +637,7 @@ export function MessageThread({
         // with the real DB row. If realtime hasn't arrived yet, at least
         // flip status to 'sent' so the UI stops showing "sending".
         onUpdateMessage(tempId, confirmedSendUpdate(payload));
+        onAiStateChange(conversation.id, PERSON_REPLIED);
       } catch (err) {
         console.error("Failed to send message:", err);
         const reason = err instanceof Error ? err.message : t("networkError");
@@ -637,7 +645,7 @@ export function MessageThread({
         onUpdateMessage(tempId, { status: "failed" });
       }
     },
-    [conversation, onNewMessage, onUpdateMessage, t]
+    [conversation, onNewMessage, onUpdateMessage, onAiStateChange, t]
   );
 
   const handleSendMedia = useCallback(
@@ -695,6 +703,7 @@ export function MessageThread({
         }
 
         onUpdateMessage(tempId, confirmedSendUpdate(data));
+        onAiStateChange(conversation.id, PERSON_REPLIED);
       } catch (err) {
         console.error("Failed to send media:", err);
         const reason = err instanceof Error ? err.message : t("networkError");
@@ -703,7 +712,7 @@ export function MessageThread({
         void deleteAccountMedia(CHAT_MEDIA_BUCKET, payload.path).catch(() => {});
       }
     },
-    [conversation, onNewMessage, onUpdateMessage, t],
+    [conversation, onNewMessage, onUpdateMessage, onAiStateChange, t],
   );
 
   const handleSendInteractive = useCallback(
@@ -749,6 +758,7 @@ export function MessageThread({
         }
 
         onUpdateMessage(tempId, confirmedSendUpdate(data));
+        onAiStateChange(conversation.id, PERSON_REPLIED);
       } catch (err) {
         console.error("Failed to send interactive message:", err);
         const reason = err instanceof Error ? err.message : t("networkError");
@@ -756,7 +766,7 @@ export function MessageThread({
         onUpdateMessage(tempId, { status: "failed" });
       }
     },
-    [conversation, onNewMessage, onUpdateMessage, t],
+    [conversation, onNewMessage, onUpdateMessage, onAiStateChange, t],
   );
 
   const handleStatusChange = useCallback(
@@ -839,6 +849,7 @@ export function MessageThread({
         }
 
         onUpdateMessage(tempId, confirmedSendUpdate(payload));
+        onAiStateChange(conversation.id, PERSON_REPLIED);
       } catch (err) {
         console.error("Failed to send template:", err);
         const reason = err instanceof Error ? err.message : t("networkError");
@@ -846,7 +857,7 @@ export function MessageThread({
         onUpdateMessage(tempId, { status: "failed" });
       }
     },
-    [conversation, onNewMessage, onUpdateMessage, t],
+    [conversation, onNewMessage, onUpdateMessage, onAiStateChange, t],
   );
 
   // Build a quick id → Message map so reply quotes can be rendered without
@@ -1301,11 +1312,7 @@ export function MessageThread({
         disabled={conversation.ai_autoreply_disabled ?? false}
         handoffSummary={conversation.ai_handoff_summary}
         assignedAgentId={assignedAgentId}
-        onChange={(patch) => {
-          if ("assigned_agent_id" in patch) {
-            onAssignChange(conversation.id, patch.assigned_agent_id ?? null);
-          }
-        }}
+        onChange={(patch) => onAiStateChange(conversation.id, patch)}
       />
 
       {/* Composer */}
