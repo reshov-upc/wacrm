@@ -8,6 +8,7 @@ import {
   normalizeConversations,
 } from "@/lib/inbox/conversations";
 import { applyInboxFilter, needsPerson, type InboxFilter } from "@/lib/inbox/inbox-filters";
+import { withoutBoldStars } from "@/lib/inbox/bold-text";
 import { cn } from "@/lib/utils";
 import type { Conversation, ConversationStatus, Tag } from "@/types";
 import { Search, ChevronDown, X } from "lucide-react";
@@ -613,7 +614,7 @@ function ConversationItem({
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2">
           <p className="wa-preview truncate text-xs text-muted-foreground">
-            {conversation.last_message_text || t("noMessagesYet")}
+            {withoutBoldStars(conversation.last_message_text ?? "") || t("noMessagesYet")}
           </p>
           <div className="flex shrink-0 items-center gap-1.5">
             {needsPerson(conversation) && (

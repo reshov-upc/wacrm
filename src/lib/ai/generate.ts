@@ -79,10 +79,12 @@ export function parseGeneration(
 /**
  * Models fall back to Markdown even when told not to. WhatsApp shows
  * `**bold**` and `* item` with literal asterisks, so turn them into its
- * own `*bold*` and a plain bullet.
+ * own `*bold*` and a plain bullet. Stars around a link would become part
+ * of it, so they go.
  */
 function toWhatsAppFormatting(text: string): string {
   return text
     .replace(/^([ \t]*)[*-][ \t]+/gm, '$1• ')
     .replace(/\*\*([^*\n]+)\*\*/g, '*$1*')
+    .replace(/\*(https?:\/\/[^\s*]+)\*/g, '$1')
 }
