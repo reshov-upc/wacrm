@@ -79,11 +79,7 @@ async function handle(request: NextRequest) {
   const { data: claimsData } = await supabase.auth.getClaims()
   const claims = claimsData?.claims
   const user = claims?.sub
-    ? {
-        id: claims.sub,
-        email: typeof claims.email === 'string' ? claims.email : undefined,
-        app_metadata: claims.app_metadata as Record<string, unknown> | undefined,
-      }
+    ? { id: claims.sub, app_metadata: claims.app_metadata as Record<string, unknown> | undefined }
     : null
 
   // getClaims(), like getUser() before it, transparently refreshes an expired access token, which
