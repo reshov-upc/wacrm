@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   CONVERSATION_SELECT,
@@ -66,7 +66,7 @@ export function ConversationList({
   conversations,
   onConversationsLoaded,
   resyncToken = 0,
-  initialFilter = "all",
+  initialFilter = "unread",
   header,
   whatsappTime = false,
   ownerOf,
@@ -196,22 +196,36 @@ export function ConversationList({
     return m;
   }, [tags]);
 
+  // Chats a filter lists, before the search / tag / company narrowing.
+  const chatsIn = useCallback(
+    (value: ListFilter): Conversation[] => {
+      if (ownerOf && value === "assigned") {
+        return conversations.filter((c) => {
+          const owner = ownerOf(c);
+          return !!owner && (!agent || owner === agent);
+        });
+      }
+      if (ownerOf && value === "unassigned") return conversations.filter((c) => !ownerOf(c));
+      const result =
+        value === "needsReply" ? conversations.filter(needsPerson) : applyInboxFilter(conversations, value as InboxFilter, now);
+      return ownerOf && agent ? result.filter((c) => ownerOf(c) === agent) : result;
+    },
+    [conversations, agent, ownerOf, now],
+  );
+
+  // The red number on a filter's corner; 0 shows nothing.
+  const badgeCount = (value: ListFilter) =>
+    value === "needsReply" || value === "unread" || value === "waiting" || (ownerMode && (value === "assigned" || value === "unassigned"))
+      ? chatsIn(value).length
+      : 0;
+
   const filtered = useMemo(() => {
-    let result: Conversation[];
-    if (ownerOf && filter === "assigned") {
-      result = conversations.filter((c) => {
-        const owner = ownerOf(c);
-        return !!owner && (!agent || owner === agent);
-      });
-    } else if (ownerOf && filter === "unassigned") {
-      result = conversations.filter((c) => !ownerOf(c));
-    } else {
-      result =
-        filter === "needsReply"
-          ? conversations.filter(needsPerson)
-          : applyInboxFilter(conversations, filter as InboxFilter, now);
-      if (ownerOf && agent) result = result.filter((c) => ownerOf(c) === agent);
-    }
+    // Opening a chat marks it read, so keep the open one listed under Unread
+    // until another chat or filter is picked.
+    let result =
+      filter === "unread"
+        ? chatsIn("all").filter((c) => c.unread_count > 0 || c.id === activeConversationId)
+        : chatsIn(filter);
 
     // Contact-based filters (tags via OR logic, exact company match).
     if (selectedTagIds.length > 0 || selectedCompany !== null) {
@@ -234,7 +248,7 @@ export function ConversationList({
     }
 
     return result;
-  }, [conversations, filter, agent, ownerOf, now, search, selectedTagIds, selectedCompany]);
+  }, [chatsIn, filter, activeConversationId, search, selectedTagIds, selectedCompany]);
 
   const toggleTag = useCallback((id: string) => {
     setSelectedTagIds((prev) =>
@@ -285,34 +299,24 @@ export function ConversationList({
 
         <div className={cn("wa-filters flex items-center gap-1", ownerMode ? "flex-nowrap overflow-x-auto" : "flex-wrap")}>
           {whatsappTime ? (
-            FILTER_OPTIONS.map((opt) => {
-              const count =
-                ownerOf && opt.value === "assigned"
-                  ? conversations.filter((c) => !!ownerOf(c)).length
-                  : ownerOf && opt.value === "unassigned"
-                    ? conversations.filter((c) => !ownerOf(c)).length
-                    : opt.value === "needsReply"
-                      ? conversations.filter(needsPerson).length || null
-                      : null;
-              return (
-                <Fragment key={opt.value}>
-                  <button
-                    type="button"
-                    data-active={filter === opt.value}
-                    onClick={() => setFilter(opt.value)}
-                    className="wa-chip shrink-0 whitespace-nowrap"
-                  >
-                    {opt.label}
-                    {count !== null && <span className="ml-1 opacity-70">{count}</span>}
-                  </button>
-                </Fragment>
-              );
-            })
+            FILTER_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                data-active={filter === opt.value}
+                onClick={() => setFilter(opt.value)}
+                className="wa-chip relative shrink-0 whitespace-nowrap"
+              >
+                {opt.label}
+                <CountBadge count={badgeCount(opt.value)} className="absolute -right-1.5 -top-2" />
+              </button>
+            ))
           ) : (
           <DropdownMenu>
-            <DropdownMenuTrigger className="inline-flex items-center justify-center h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground rounded-md hover:bg-muted">
+            <DropdownMenuTrigger className="relative inline-flex items-center justify-center h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground rounded-md hover:bg-muted">
                 {activeFilter?.label ?? t("filterAll")}
                 <ChevronDown className="h-3 w-3" />
+                <CountBadge count={badgeCount(filter)} className="absolute -right-1.5 -top-1.5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align="start"
@@ -330,6 +334,7 @@ export function ConversationList({
                   )}
                 >
                   {opt.label}
+                  <CountBadge count={badgeCount(opt.value)} className="ml-auto" />
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -502,6 +507,20 @@ export function ConversationList({
         )}
       </ScrollArea>
     </div>
+  );
+}
+
+function CountBadge({ count, className }: { count: number; className?: string }) {
+  if (count === 0) return null;
+  return (
+    <span
+      className={cn(
+        "pointer-events-none flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white",
+        className,
+      )}
+    >
+      {count}
+    </span>
   );
 }
 
