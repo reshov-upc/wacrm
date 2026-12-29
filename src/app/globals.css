@@ -284,7 +284,8 @@ html[data-theme="rose"] {
 .wa-embed .wa-out { background: #d9fdd3; color: #111b21; border-top-right-radius: 0; }
 .wa-embed .wa-meta { color: #667781; }
 /* Template messages: grey "Template" tag, WhatsApp-blue action buttons. */
-.wa-embed .wa-tpl-badge { background: rgba(17, 27, 33, 0.08); color: #667781; }
+.wa-embed .wa-tpl-badge,
+.wa-embed .wa-ai-badge { background: rgba(17, 27, 33, 0.08); color: #667781; }
 .wa-embed .wa-tpl-footer { color: #667781; }
 .wa-embed .wa-tpl-buttons,
 .wa-embed .wa-tpl-btn { border-color: rgba(17, 27, 33, 0.12); }

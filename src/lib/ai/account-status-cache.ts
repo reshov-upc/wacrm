@@ -19,7 +19,7 @@ export async function fetchAiAccountStatus(
   const cached = statusCache.get(accountId)
   if (cached && cached.expiresAt > now()) return cached.status
   try {
-    const res = await fetchImpl('/api/ai/config', { cache: 'no-store' })
+    const res = await fetchImpl('/api/ai/autoreply', { cache: 'no-store' })
     if (!res.ok) return { autoReplyOn: false }
     const j = await res.json()
     const status = {

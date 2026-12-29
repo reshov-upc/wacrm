@@ -618,6 +618,10 @@ export async function sendMessageToConversation(
         last_message_text: lastMessageText,
         last_message_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
+        // A person answered, so the AI bot stays out of this chat until
+        // someone presses "Resume AI". Sends without a sender (the public
+        // API's notifications) are not a person and leave the bot alone.
+        ...(senderId ? { ai_autoreply_disabled: true } : {}),
       })
       .eq('id', conversationId);
 
