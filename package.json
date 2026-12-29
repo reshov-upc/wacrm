@@ -1,6 +1,6 @@
 {
   "name": "wacrm",
-  "version": "0.8.2-maasi",
+  "version": "0.8.3-maasi",
   "private": true,
   "description": "Self-hostable CRM template for WhatsApp built on Next.js and Supabase — shared inbox, contacts, sales pipelines, broadcasts, and no-code automations.",
   "license": "MIT",
