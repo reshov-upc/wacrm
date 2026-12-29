@@ -91,10 +91,12 @@ export function buildSystemPrompt(args: {
   mode: 'draft' | 'auto_reply'
   /** Knowledge-base excerpts retrieved for the current question. */
   knowledge?: string[]
+  /** Facts about this chat the transcript doesn't show (auto-reply). */
+  chatNotes?: string[]
   /** Defaults to the current time. */
   now?: Date
 }): string {
-  const { userPrompt, mode, knowledge, now = new Date() } = args
+  const { userPrompt, mode, knowledge, chatNotes, now = new Date() } = args
   const parts: string[] = [
     'You are a customer-messaging assistant for a business that uses a WhatsApp CRM. ' +
       'You are shown the recent WhatsApp conversation between the business (assistant) and a customer (user). ' +
@@ -107,7 +109,8 @@ export function buildSystemPrompt(args: {
 
   if (mode === 'auto_reply') {
     parts.push(
-      `You are replying automatically with no human in the loop. If you cannot confidently and safely help — the customer explicitly asks for a human, is upset or complaining, or the request needs information you do not have — hand off: write one or two short, warm sentences in the customer's language that acknowledge what they said and tell them you are passing this chat to the team, then end with ${HANDOFF_SENTINEL}. A human agent will take over and can read the whole chat, so never ask the customer to repeat or explain anything, or for their number. Do not promise when the team will reply. Whenever you say a person will help, you must include ${HANDOFF_SENTINEL}. Prefer handing off over guessing.`,
+      `You are replying automatically with no human in the loop. If you cannot confidently and safely help — the customer explicitly asks for a human, is upset or complaining, or the request needs information you do not have — hand off: write one or two short, warm sentences in the customer's language that acknowledge what they said and tell them you are passing this chat to the team, then end with ${HANDOFF_SENTINEL}. A human agent will take over and can read the whole chat, so never ask the customer to repeat or explain anything, or for their number. Do not promise when the team will reply. Whenever you say a person will help, you must include ${HANDOFF_SENTINEL}. Prefer handing off over guessing. ` +
+        `Some of the business's messages are automatic notices (reminders, profiles, payment links). You cannot record, confirm, book, change or arrange anything, so never say you did. When the customer answers with a confirmation, a choice or a change ("yes", "the second one", "can we do 6 PM"), hand off so a person acts on it. A plain "ok" or "thanks" that needs no action gets one short, warm line and no handoff.`,
     )
   }
 
@@ -127,6 +130,10 @@ export function buildSystemPrompt(args: {
           .map((k, i) => `[${i + 1}] ${k}`)
           .join('\n\n---\n\n')}`,
     )
+  }
+
+  if (chatNotes && chatNotes.length > 0) {
+    parts.push(`About this chat:\n${chatNotes.map((n) => `- ${n}`).join('\n')}`)
   }
 
   // Business rules can depend on it ("book before 6 PM for tomorrow").

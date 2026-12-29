@@ -3,11 +3,12 @@ import { loadAiConfig } from './config'
 import { buildConversationContext } from './context'
 import { retrieveKnowledge } from './knowledge'
 import { generateReply } from './generate'
-import { buildSystemPrompt } from './defaults'
+import { HANDOFF_SENTINEL, buildSystemPrompt } from './defaults'
+import { PERSON_QUIET_HOURS } from './person-quiet'
 import { buildHandoffSummary } from './handoff'
 import { logAiUsage } from './usage'
 import { latestUserMessage } from './query'
-import type { ChatMessage } from './types'
+import type { ChatMessage, GenerateResult } from './types'
 import {
   engineSendText,
   loadAccountMetaCredentials,
@@ -28,7 +29,14 @@ interface DispatchArgs {
    *  a typing indicator (which also marks it read) is shown while the
    *  reply is generated. Optional so older callers keep working. */
   inboundMessageId?: string
+  /** The message is a photo, voice note, video or file. The bot can't see
+   *  it, so a person has to. */
+  isMedia?: boolean
 }
+
+/** A person's last message older than this no longer shapes the bot's replies. */
+const PERSON_CONTEXT_MS = 14 * 24 * 60 * 60 * 1000
+const PERSON_QUIET_MS = PERSON_QUIET_HOURS * 60 * 60 * 1000
 
 /**
  * AI auto-reply for a freshly-arrived inbound message.
@@ -41,11 +49,15 @@ interface DispatchArgs {
  * Eligibility gates (any → silent no-op):
  *   - AI off / auto-reply disabled for the account
  *   - a human agent is assigned (they own the thread)
- *   - auto-reply was disabled for this conversation (prior handoff)
+ *   - the thread was handed over or taken over and no person has replied yet
+ *   - a person replied here in the last PERSON_QUIET_HOURS; after that the
+ *     bot answers again, with a fresh reply count
  *   - there's nothing to reply to
  *
- * Reaching the per-conversation reply cap is not silent: the thread is
- * handed to a human, like when the model asks for a handoff.
+ * Reaching the per-conversation reply cap, a photo or voice note, and a
+ * failed LLM call are not silent: the thread is handed to a human, like when
+ * the model asks for a handoff. The cap counts replies in one sitting: it
+ * starts again after a quiet PERSON_QUIET_HOURS.
  *
  * The 24h WhatsApp session window is inherently open here — we're
  * reacting to a customer message that just landed — so no separate
@@ -60,6 +72,7 @@ export async function dispatchInboundToAiReply(
     contactId,
     configOwnerUserId,
     inboundMessageId,
+    isMedia = false,
   } = args
 
   try {
@@ -87,15 +100,36 @@ export async function dispatchInboundToAiReply(
 
     const { data: conv, error: convErr } = await db
       .from('conversations')
-      .select('assigned_agent_id, ai_autoreply_disabled, ai_reply_count')
+      .select('assigned_agent_id, ai_autoreply_disabled, ai_handoff_summary, ai_reply_count, last_reply_at')
       .eq('id', conversationId)
       .maybeSingle()
     if (convErr || !conv) return
-    if (conv.assigned_agent_id) return // a human owns this thread
-    if (conv.ai_autoreply_disabled) return // handed off / turned off here
+
+    const person = await lastPersonMessage(db, conversationId)
+    let replyCount: number = conv.ai_reply_count ?? 0
+    if (conv.ai_autoreply_disabled) {
+      // The note stays until a person replies, so with one the customer is
+      // still waiting for a person: the bot must not step back in.
+      if (conv.ai_handoff_summary) return
+      if (!person || Date.now() - person.at < PERSON_QUIET_MS) return
+      if (!(await resumeAfterPerson(db, conversationId))) return
+      replyCount = 0
+    } else if (conv.assigned_agent_id) {
+      return // a human owns this thread
+    } else if (
+      replyCount > 0 &&
+      conv.last_reply_at &&
+      Date.now() - new Date(conv.last_reply_at).getTime() > PERSON_QUIET_MS
+    ) {
+      const { error } = await db
+        .from('conversations')
+        .update({ ai_reply_count: 0 })
+        .eq('id', conversationId)
+      if (!error) replyCount = 0
+    }
 
     const messages = await buildConversationContext(db, conversationId)
-    if (messages.length === 0) return
+    if (messages.length === 0 && !isMedia) return
 
     const handOff = (text: string) =>
       handOffToHuman(db, {
@@ -105,15 +139,20 @@ export async function dispatchInboundToAiReply(
         configOwnerUserId,
         handoffAgentId: config.handoffAgentId,
         messages,
-        replyCount: conv.ai_reply_count ?? 0,
+        replyCount,
         text,
       })
+
+    if (isMedia) {
+      await handOff(getT('Handoff')('mediaMessage'))
+      return
+    }
 
     // Out of replies: hand over instead of going quiet, so the customer
     // isn't ignored and the team knows. No LLM call needed. The
     // authoritative cap check is the atomic claim below (this read can
     // race a concurrent inbound).
-    if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) {
+    if (replyCount >= config.autoReplyMaxPerConversation) {
       await handOff('')
       return
     }
@@ -156,13 +195,19 @@ export async function dispatchInboundToAiReply(
       userPrompt: config.systemPrompt,
       mode: 'auto_reply',
       knowledge,
+      chatNotes: buildChatNotes(messages, person),
     })
 
-    const { text, handoff, usage } = await generateReply({
-      config,
-      systemPrompt,
-      messages,
-    })
+    let result: GenerateResult
+    try {
+      result = await generateReply({ config, systemPrompt, messages })
+    } catch (err) {
+      // The provider is down or refusing us. A person can still answer.
+      console.error('[ai auto-reply] generating a reply failed, handing off:', err)
+      await handOff('')
+      return
+    }
+    const { text, handoff, usage } = result
 
     // Record token spend on the account's BYO key. Fire-and-forget so it
     // never adds latency to the customer-facing send: `logAiUsage`
@@ -221,6 +266,12 @@ export async function dispatchInboundToAiReply(
       text,
       aiGenerated: true,
     })
+
+    // Answered, so it isn't unread: the unread chats left are the ones that
+    // need a person. Unless the customer wrote again meanwhile.
+    if (!inboundMessageId || !(await hasNewerInbound(db, conversationId, inboundMessageId))) {
+      await db.from('conversations').update({ unread_count: 0 }).eq('id', conversationId)
+    }
   } catch (err) {
     console.error('[ai auto-reply] dispatch failed:', err)
   }
@@ -264,6 +315,12 @@ async function handOffToHuman(
     .select('id')
   if (pauseErr) throw pauseErr
   if (!paused || paused.length === 0) return
+  // An answer just before this may have marked the chat read.
+  await db
+    .from('conversations')
+    .update({ unread_count: 1 })
+    .eq('id', conversationId)
+    .eq('unread_count', 0)
   // Only set the assignee when a target is configured AND the thread
   // isn't already owned — never stomp an existing human assignment.
   if (args.handoffAgentId) {
@@ -283,6 +340,67 @@ async function handOffToHuman(
     text: args.text || getT('Handoff')('customerMessage'),
     aiGenerated: true,
   })
+}
+
+interface PersonMessage {
+  at: number
+  text: string | null
+}
+
+/** The last message a person sent here from the inbox (automated sends have no sender). */
+async function lastPersonMessage(
+  db: ReturnType<typeof supabaseAdmin>,
+  conversationId: string,
+): Promise<PersonMessage | null> {
+  const { data, error } = await db
+    .from('messages')
+    .select('created_at, content_text')
+    .eq('conversation_id', conversationId)
+    .eq('sender_type', 'agent')
+    .not('sender_id', 'is', null)
+    .order('created_at', { ascending: false })
+    .limit(1)
+  if (error) throw error
+  const at = new Date(data?.[0]?.created_at ?? NaN).getTime()
+  return Number.isNaN(at) ? null : { at, text: data![0].content_text }
+}
+
+/** Give the thread back to the bot. False when someone paused or took it over meanwhile. */
+async function resumeAfterPerson(
+  db: ReturnType<typeof supabaseAdmin>,
+  conversationId: string,
+): Promise<boolean> {
+  const { data, error } = await db
+    .from('conversations')
+    .update({ ai_autoreply_disabled: false, ai_reply_count: 0, assigned_agent_id: null })
+    .eq('id', conversationId)
+    .eq('ai_autoreply_disabled', true)
+    .is('ai_handoff_summary', null)
+    .select('id')
+  if (error) throw error
+  return !!data && data.length > 0
+}
+
+/** What the model can't tell from the transcript: messages before the
+ *  customer's first one (providers drop them) and what a person last wrote. */
+function buildChatNotes(messages: ChatMessage[], person: PersonMessage | null): string[] {
+  const notes: string[] = []
+  const quote = (text: string) => JSON.stringify(text.length > 600 ? `${text.slice(0, 600)}…` : text)
+  const firstCustomer = messages.findIndex((m) => m.role === 'user')
+  const before = messages.slice(0, Math.max(firstCustomer, 0)).slice(-2)
+  if (before.length > 0) {
+    notes.push(
+      `Before the customer wrote, the business sent: ${before.map((m) => quote(m.content)).join(' then ')}. The customer may be answering that.`,
+    )
+  }
+  if (person && Date.now() - person.at < PERSON_CONTEXT_MS) {
+    const hours = Math.max(1, Math.round((Date.now() - person.at) / 3_600_000))
+    notes.push(
+      `A person from the team was handling this chat; they last wrote about ${hours} hour(s) ago${person.text ? `: ${quote(person.text)}` : ''}. ` +
+        `If the customer is continuing that conversation (answering that person, asking for an update, or asking about something only that person would know), hand off with ${HANDOFF_SENTINEL}. Answer general questions yourself.`,
+    )
+  }
+  return notes
 }
 
 async function hasNewerInbound(

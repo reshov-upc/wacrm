@@ -341,6 +341,7 @@
       "filterAll": "All",
       "filterUnread": "Unread",
       "filterWaiting": "Waiting for reply",
+      "needsReply": "Needs reply",
       "filterUnassigned": "Unassigned",
       "filterExpiring": "Reply window closing",
       "filterOpen": "Open",
@@ -538,7 +539,8 @@
       "addNotePlaceholder": "Add a note..."
     },
     "aiBanner": {
-      "pausedTitle": "AI assistant is paused here",
+      "waitingTitle": "Needs a reply from the team",
+      "handlingTitle": "The team is replying here. AI comes back {hours} hours after their last message.",
       "activeText": "AI assistant is replying automatically",
       "takeOver": "Take over",
       "resume": "Resume AI",
@@ -2471,6 +2473,8 @@
   },
   "Handoff": {
     "customerMessage": "Thank you for telling us. I'm passing this chat to our team now. They can see everything you've written here, so you don't need to repeat anything.",
+    "mediaMessage": "Thank you for sending this. I can't open photos, voice notes or files myself, so I'm passing this chat to our team now.",
+    "takenOver": "🙋 {name} took over this chat.",
     "summary": "🤖 AI agent handed off {count, plural, =0 {without replying} =1 {after # reply} other {after # replies}}.",
     "lastMessage": " Last customer message: “{message}”"
   },

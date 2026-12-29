@@ -7,24 +7,25 @@ import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 import { useAuth } from "@/hooks/use-auth";
 import { fetchAiAccountStatus } from "@/lib/ai/account-status-cache";
+import { PERSON_QUIET_HOURS } from "@/lib/ai/person-quiet";
 
 interface AiThreadBannerProps {
   conversationId: string;
   /** `conversations.ai_autoreply_disabled` — bot paused on this thread. */
   disabled: boolean;
-  /** `conversations.ai_handoff_summary` — note the bot left on handoff. */
+  /** `conversations.ai_handoff_summary` — note left on a handoff or takeover;
+   *  while it is set, no person has replied yet. */
   handoffSummary?: string | null;
   /** Current assignee; when a human owns the thread the bot won't run,
    *  so the "AI active" banner is suppressed. */
   assignedAgentId?: string | null;
-  /** The acting agent — "Take over" assigns the thread to them. */
-  currentUserId?: string | null;
   /** Called after a successful toggle so the parent can patch its local
    *  conversation state (the realtime UPDATE also arrives, but this keeps
    *  the banner instant). */
   onChange?: (patch: {
     ai_autoreply_disabled: boolean;
-    assigned_agent_id?: string | null;
+    /** Resuming hands the thread back to the bot, so it is unassigned. */
+    assigned_agent_id?: null;
   }) => void;
 }
 
@@ -32,7 +33,8 @@ interface AiThreadBannerProps {
  * Inbox banner that surfaces + controls the AI auto-reply bot per
  * conversation:
  *   - bot active here → "AI is replying automatically" + [Take over]
- *   - bot paused here → the handoff note (if any) + [Resume AI]
+ *   - handed or taken over, no reply yet → "Needs a reply" + note + [Resume AI]
+ *   - a person replied → when the bot comes back + [Resume AI]
  * Renders nothing when the account has no auto-reply configured, or when
  * the bot is active but a human already owns the thread (nothing to do).
  */
@@ -41,7 +43,6 @@ export function AiThreadBanner({
   disabled,
   handoffSummary,
   assignedAgentId,
-  currentUserId,
   onChange,
 }: AiThreadBannerProps) {
   const t = useTranslations("Inbox.aiBanner");
@@ -70,8 +71,7 @@ export function AiThreadBanner({
         const res = await fetch(`/api/ai/autoreply/${conversationId}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          // "Take over" also assigns the thread to the acting agent.
-          body: JSON.stringify({ paused, assign_to_me: paused }),
+          body: JSON.stringify({ paused }),
         });
         if (!res.ok) {
           const j = await res.json().catch(() => ({}));
@@ -81,14 +81,7 @@ export function AiThreadBanner({
         setPaused(paused);
         onChange?.({
           ai_autoreply_disabled: paused,
-          // Take over assigns to the acting agent; resume releases only
-          // the caller's own assignment. The realtime UPDATE reconciles
-          // the exact value either way.
-          ...(paused
-            ? currentUserId
-              ? { assigned_agent_id: currentUserId }
-              : {}
-            : { assigned_agent_id: null }),
+          ...(paused ? {} : { assigned_agent_id: null }),
         });
         toast.success(paused ? t("tookOver") : t("resumed"));
       } catch {
@@ -97,18 +90,20 @@ export function AiThreadBanner({
         setBusy(false);
       }
     },
-    [conversationId, currentUserId, onChange, t],
+    [conversationId, onChange, t],
   );
 
   // Account has no auto-reply → nothing to show. (Still loading → nothing.)
   if (!autoReplyOn) return null;
 
-  // Paused here (a human took over, or the model handed off).
+  // Paused here: waiting for a person's reply (note set), or a person is replying.
   if (paused) {
     return (
-      <Banner tone="muted">
+      <Banner tone={handoffSummary ? "waiting" : "muted"}>
         <div className="min-w-0 flex-1">
-          <p className="font-medium text-foreground">{t("pausedTitle")}</p>
+          <p className="font-medium text-foreground">
+            {handoffSummary ? t("waitingTitle") : t("handlingTitle", { hours: PERSON_QUIET_HOURS })}
+          </p>
           {handoffSummary && (
             <p className="truncate text-muted-foreground" title={handoffSummary}>
               {handoffSummary}
@@ -145,7 +140,7 @@ function Banner({
   tone,
   children,
 }: {
-  tone: "primary" | "muted";
+  tone: "primary" | "muted" | "waiting";
   children: React.ReactNode;
 }) {
   return (
@@ -154,7 +149,9 @@ function Banner({
         "flex items-center gap-3 border-b px-3 py-2 text-xs sm:px-4",
         tone === "primary"
           ? "border-primary/20 bg-primary/5"
-          : "border-border bg-muted/40",
+          : tone === "waiting"
+            ? "border-amber-500/30 bg-amber-500/15"
+            : "border-border bg-muted/40",
       )}
     >
       {children}

@@ -16,6 +16,7 @@ import {
   validateSendMessageParams,
   SendMessageError,
 } from '@/lib/whatsapp/send-message'
+import { claimUnownedChat } from '@/lib/embed/claim-owner'
 import { isUniqueViolation } from '@/lib/contacts/dedupe'
 import { getT } from '@/lib/i18n/translate'
 
@@ -186,6 +187,9 @@ async function POSTHandler(request: Request) {
         replyToMessageId: reply_to_message_id,
         senderId: userId,
       }, { defer: after })
+
+      const sentIn = { conversationId, userId }
+      after(async () => claimUnownedChat({ ...sentIn, accountId: await account }))
 
       return NextResponse.json({
         success: true,

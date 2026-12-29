@@ -2,6 +2,7 @@ import { withTenant } from '@/lib/tenant/context'
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
+import { claimUnownedChat } from '@/lib/embed/claim-owner'
 import { getT } from '@/lib/i18n/translate'
 
 const t = getT('Api')
@@ -14,16 +15,15 @@ type Params = { params: Promise<{ conversationId: string }> }
  * Toggle the AI auto-reply bot for one conversation from the inbox — the
  * "Take over" / "Resume AI" banner.
  *
- * Body: { paused: boolean, assign_to_me?: boolean }
- *   - paused: true  → pause the bot here (a human is taking over). When
- *                     `assign_to_me` is set, also assign the thread to the
- *                     caller (the usual "Take over" flow). Assignment
- *                     fires the `on_conversation_assigned` trigger.
+ * Body: { paused: boolean }
+ *   - paused: true  → pause the bot here (a human is taking over) and leave
+ *                     a note, which keeps the bot out until a person has
+ *                     replied (see lib/ai/auto-reply.ts). An agent also
+ *                     becomes the owner of a chat nobody owns.
  *   - paused: false → hand the thread back to the bot: clear the pause,
  *                     reset the per-conversation reply count so it gets
- *                     fresh slots, and clear the handoff note. If the
- *                     caller currently owns the thread, unassign it too so
- *                     the bot isn't blocked by the "human owns this" gate.
+ *                     fresh slots, clear the handoff note, and unassign
+ *                     the thread so the bot isn't blocked by that gate.
  *
  * Writes go through the RLS-scoped SSR client, so a conversation outside
  * the caller's account simply isn't found (404).
@@ -46,12 +46,11 @@ async function POSTHandler(request: Request, { params }: Params) {
       )
     }
     const paused = body.paused as boolean
-    const assignToMe = body.assign_to_me === true
 
     // Confirm the conversation is in the caller's account before writing.
     const { data: conv, error: convErr } = await supabase
       .from('conversations')
-      .select('id')
+      .select('id, ai_handoff_summary')
       .eq('id', conversationId)
       .eq('account_id', accountId)
       .maybeSingle()
@@ -69,7 +68,15 @@ async function POSTHandler(request: Request, { params }: Params) {
     const update: Record<string, unknown> = { ai_autoreply_disabled: paused }
 
     if (paused) {
-      if (assignToMe) update.assigned_agent_id = userId
+      const { data: me } = await supabase
+        .from('profiles')
+        .select('full_name, email')
+        .eq('user_id', userId)
+        .maybeSingle()
+      // The bot's own note says more, so keep it when there is one.
+      update.ai_handoff_summary =
+        conv.ai_handoff_summary ??
+        getT('Handoff')('takenOver', { name: me?.full_name || me?.email || '' })
     } else {
       // Resuming hands the thread *back to the bot*. Clear the pause and
       // the handoff note, and — crucially — release ANY assignment, not
@@ -99,6 +106,8 @@ async function POSTHandler(request: Request, { params }: Params) {
         { status: 500 },
       )
     }
+
+    if (paused) await claimUnownedChat({ accountId, conversationId, userId })
 
     return NextResponse.json({ success: true, paused })
   } catch (err) {

@@ -7,7 +7,7 @@ import {
   matchesContactFilters,
   normalizeConversations,
 } from "@/lib/inbox/conversations";
-import { applyInboxFilter, type InboxFilter } from "@/lib/inbox/inbox-filters";
+import { applyInboxFilter, needsPerson, type InboxFilter } from "@/lib/inbox/inbox-filters";
 import { cn } from "@/lib/utils";
 import type { Conversation, ConversationStatus, Tag } from "@/types";
 import { Search, ChevronDown, X } from "lucide-react";
@@ -51,7 +51,7 @@ interface ConversationListProps {
   agentFilter?: string;
 }
 
-type ListFilter = InboxFilter | "assigned";
+type ListFilter = InboxFilter | "assigned" | "needsReply";
 
 const STATUS_COLORS: Record<ConversationStatus, string> = {
   open: "bg-primary",
@@ -77,6 +77,7 @@ export function ConversationList({
   const ownerMode = !!ownerOf;
   const FILTER_OPTIONS: { label: string; value: ListFilter }[] = useMemo(() => [
     { label: t("filterAll"), value: "all" },
+    { label: t("needsReply"), value: "needsReply" },
     { label: t("filterUnread"), value: "unread" },
     { label: t("filterWaiting"), value: "waiting" },
     ...(ownerMode ? [{ label: "Assigned", value: "assigned" as const }] : []),
@@ -205,7 +206,10 @@ export function ConversationList({
     } else if (ownerOf && filter === "unassigned") {
       result = conversations.filter((c) => !ownerOf(c));
     } else {
-      result = applyInboxFilter(conversations, filter as InboxFilter, now);
+      result =
+        filter === "needsReply"
+          ? conversations.filter(needsPerson)
+          : applyInboxFilter(conversations, filter as InboxFilter, now);
       if (ownerOf && agent) result = result.filter((c) => ownerOf(c) === agent);
     }
 
@@ -287,7 +291,9 @@ export function ConversationList({
                   ? conversations.filter((c) => !!ownerOf(c)).length
                   : ownerOf && opt.value === "unassigned"
                     ? conversations.filter((c) => !ownerOf(c)).length
-                    : null;
+                    : opt.value === "needsReply"
+                      ? conversations.filter(needsPerson).length || null
+                      : null;
               return (
                 <Fragment key={opt.value}>
                   <button
@@ -591,6 +597,11 @@ function ConversationItem({
             {conversation.last_message_text || t("noMessagesYet")}
           </p>
           <div className="flex shrink-0 items-center gap-1.5">
+            {needsPerson(conversation) && (
+              <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-800 dark:text-amber-300">
+                {t("needsReply")}
+              </span>
+            )}
             {conversation.unread_count > 0 && (
               <span className="wa-badge flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
                 {conversation.unread_count}

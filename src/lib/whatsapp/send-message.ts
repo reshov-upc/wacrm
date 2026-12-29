@@ -618,10 +618,11 @@ export async function sendMessageToConversation(
         last_message_text: lastMessageText,
         last_message_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
-        // A person answered, so the AI bot stays out of this chat until
-        // someone presses "Resume AI". Sends without a sender (the public
-        // API's notifications) are not a person and leave the bot alone.
-        ...(senderId ? { ai_autoreply_disabled: true } : {}),
+        // A person answered: the AI bot stays out for a while (see
+        // lib/ai/auto-reply.ts) and its handover note is done with. Sends
+        // without a sender (the public API's notifications) are not a
+        // person and leave the bot alone.
+        ...(senderId ? { ai_autoreply_disabled: true, ai_handoff_summary: null } : {}),
       })
       .eq('id', conversationId);
 
