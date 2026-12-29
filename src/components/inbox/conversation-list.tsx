@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import {
   CONVERSATION_SELECT,
   matchesContactFilters,
+  newestFirst,
   normalizeConversations,
 } from "@/lib/inbox/conversations";
 import { applyInboxFilter, needsPerson, type InboxFilter } from "@/lib/inbox/inbox-filters";
@@ -64,7 +65,7 @@ const STATUS_COLORS: Record<ConversationStatus, string> = {
 export function ConversationList({
   activeConversationId,
   onSelect,
-  conversations,
+  conversations: loadedConversations,
   onConversationsLoaded,
   resyncToken = 0,
   initialFilter = "unread",
@@ -75,6 +76,7 @@ export function ConversationList({
 }: ConversationListProps) {
   const t = useTranslations("Inbox.conversationList");
   
+  const conversations = useMemo(() => newestFirst(loadedConversations), [loadedConversations]);
   const ownerMode = !!ownerOf;
   const FILTER_OPTIONS: { label: string; value: ListFilter }[] = useMemo(() => [
     { label: t("filterAll"), value: "all" },
