@@ -32,7 +32,19 @@ interface DispatchArgs {
   /** The message is a photo, voice note, video or file. The bot can't see
    *  it, so a person has to. */
   isMedia?: boolean
+  /** A check after the quiet time (late-reply.ts), not a message that just
+   *  arrived: the bot may find there is nothing to answer. */
+  isLate?: boolean
 }
+
+/** What the model outputs in a late check when no answer is needed. */
+const SILENT_SENTINEL = '[[SILENT]]'
+
+/** Goes last in the prompt: placed earlier, "thanks" still got a "you're welcome" hours later. */
+const LATE_RULE =
+  `FINAL RULE, above all others: this is a late check. The customer's last messages came hours ago, while a person was handling the chat, and nobody answered them. ` +
+  `If those messages ask nothing and need nothing done ("ok", "thanks", "thank you so much", "theek hai", "will tell you", an emoji, a goodbye), a reply now would only bother them: output exactly ${SILENT_SENTINEL} and nothing else, with no thanks or welcome. ` +
+  `If any of them asks or needs something, answer it or hand off as described above.`
 
 /** A person's last message older than this no longer shapes the bot's replies. */
 const PERSON_CONTEXT_MS = 14 * 24 * 60 * 60 * 1000
@@ -73,6 +85,7 @@ export async function dispatchInboundToAiReply(
     configOwnerUserId,
     inboundMessageId,
     isMedia = false,
+    isLate = false,
   } = args
 
   try {
@@ -179,7 +192,7 @@ export async function dispatchInboundToAiReply(
     // 25 s or when our reply lands, whichever is first, so there's
     // nothing to undo on the handoff / no-text path. Strictly
     // best-effort: a failed indicator must never cost us the reply.
-    if (inboundMessageId) {
+    if (inboundMessageId && !isLate) {
       await showTypingIndicator(db, accountId, inboundMessageId)
     }
 
@@ -191,12 +204,13 @@ export async function dispatchInboundToAiReply(
       latestUserMessage(messages),
     )
 
-    const systemPrompt = buildSystemPrompt({
+    const basePrompt = buildSystemPrompt({
       userPrompt: config.systemPrompt,
       mode: 'auto_reply',
       knowledge,
       chatNotes: buildChatNotes(messages, person),
     })
+    const systemPrompt = isLate ? `${basePrompt}\n\n${LATE_RULE}` : basePrompt
 
     let result: GenerateResult
     try {
@@ -222,6 +236,8 @@ export async function dispatchInboundToAiReply(
       model: config.model,
       usage,
     })
+
+    if (isLate && text.includes(SILENT_SENTINEL)) return
 
     if (handoff || !text) {
       // The model can't (or shouldn't) answer.
@@ -348,7 +364,7 @@ interface PersonMessage {
 }
 
 /** The last message a person sent here from the inbox (automated sends have no sender). */
-async function lastPersonMessage(
+export async function lastPersonMessage(
   db: ReturnType<typeof supabaseAdmin>,
   conversationId: string,
 ): Promise<PersonMessage | null> {
