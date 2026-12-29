@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 import { Bot, RotateCcw, Send, Loader2, UserCircle2, ArrowRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { boldText } from '@/lib/inbox/bold-text';
 import { Button } from '@/components/ui/button';
 
 interface Turn {
@@ -144,7 +145,7 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
                   : 'rounded-bl-sm bg-muted text-foreground',
               )}
             >
-              {turn.content && <p className="whitespace-pre-wrap">{turn.content}</p>}
+              {turn.content && <p className="whitespace-pre-wrap">{boldText(turn.content)}</p>}
               {turn.role === 'assistant' && turn.handoff && (
                 <p
                   className={cn(

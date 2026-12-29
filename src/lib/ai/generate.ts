@@ -9,6 +9,7 @@ import { HANDOFF_SENTINEL, aiRequestTimeoutMs } from './defaults'
 import { generateOpenAi } from './providers/openai'
 import { generateOpenAiCompatible } from './providers/openai-compatible'
 import { generateAnthropic } from './providers/anthropic'
+import { generateGemini } from './providers/gemini'
 
 export interface GenerateArgs {
   config: AiConfig
@@ -46,6 +47,9 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     case 'anthropic':
       result = await generateAnthropic(providerArgs)
       break
+    case 'gemini':
+      result = await generateGemini(providerArgs)
+      break
     default:
       throw new AiError(`Unsupported AI provider: ${config.provider}`, {
         code: 'unsupported_provider',
@@ -68,6 +72,19 @@ export function parseGeneration(
   usage: AiUsage | null = null,
 ): GenerateResult {
   const handoff = raw.includes(HANDOFF_SENTINEL)
-  const text = raw.split(HANDOFF_SENTINEL).join('').trim()
+  const text = toWhatsAppFormatting(raw.split(HANDOFF_SENTINEL).join('')).trim()
   return { text, handoff, usage }
+}
+
+/**
+ * Models fall back to Markdown even when told not to. WhatsApp shows
+ * `**bold**` and `* item` with literal asterisks, so turn them into its
+ * own `*bold*` and a plain bullet. Stars around a link would become part
+ * of it, so they go.
+ */
+function toWhatsAppFormatting(text: string): string {
+  return text
+    .replace(/^([ \t]*)[*-][ \t]+/gm, '$1• ')
+    .replace(/\*\*([^*\n]+)\*\*/g, '*$1*')
+    .replace(/\*(https?:\/\/[^\s*]+)\*/g, '$1')
 }

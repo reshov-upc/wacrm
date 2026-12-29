@@ -19,11 +19,18 @@ const EXPIRING_WITHIN_MS = 2 * 60 * 60 * 1000;
 export function parseInboxFilter(raw: string | null | undefined): InboxFilter {
   return (INBOX_FILTERS as readonly string[]).includes(raw ?? "")
     ? (raw as InboxFilter)
-    : "all";
+    : "unread";
+}
+
+/** Handed over or taken over, and no person has replied yet (their reply clears the note). */
+export function needsPerson(c: Conversation): boolean {
+  return c.status !== "closed" && !!c.ai_autoreply_disabled && !!c.ai_handoff_summary;
 }
 
 export function isAwaitingReply(c: Conversation): boolean {
   if (c.status === "closed" || !c.last_inbound_at) return false;
+  // The bot's "passing you to the team" counts as a reply in last_reply_at.
+  if (needsPerson(c)) return true;
   if (!c.last_reply_at) return true;
   return new Date(c.last_reply_at).getTime() < new Date(c.last_inbound_at).getTime();
 }

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useTranslations } from 'next-intl'
 
 import { AuthProvider, useAuth } from '@/hooks/use-auth'
+import { useFrameActive } from '@/hooks/use-frame-active'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/dashboard/skeleton'
 import { AttentionRow, type AttentionFilter } from '@/components/dashboard/attention-row'
@@ -63,26 +64,6 @@ function EmbedAnalytics() {
   // The overview loads alongside the scope check instead of after it (a saved one shows at once);
   // an agent limited to their own chats gets the notice above as soon as the check answers.
   return <Analytics userId={userId} active={active} />
-}
-
-/**
- * Whether the admin app shows this frame. It sends `wacrm-embed:active` when the
- * frame is shown or hidden (a preloaded frame starts hidden); opened as a plain
- * page it counts as shown.
- */
-function useFrameActive() {
-  const [active, setActive] = useState(true)
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (event.source !== window.parent || event.data?.type !== 'wacrm-embed:active') return
-      setActive(Boolean(event.data.active))
-    }
-    window.addEventListener('message', onMessage)
-    // Let the admin app know it can now tell us whether the frame is shown.
-    window.parent?.postMessage({ type: 'wacrm-embed:ready' }, '*')
-    return () => window.removeEventListener('message', onMessage)
-  }, [])
-  return active
 }
 
 function Notice({ message, retry }: { message: 'embed.adminsOnly' | 'loadFailed'; retry?: boolean }) {

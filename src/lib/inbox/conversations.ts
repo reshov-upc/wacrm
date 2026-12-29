@@ -42,6 +42,45 @@ export function normalizeConversations(
   return rows.map(normalizeConversation);
 }
 
+function lastActivityMs(c: Conversation): number {
+  return new Date(c.last_message_at ?? c.created_at).getTime() || 0;
+}
+
+/** Newest message first. The list is only sorted by the database when it loads; live messages reorder it here. */
+export function newestFirst(conversations: Conversation[]): Conversation[] {
+  return [...conversations].sort((a, b) => lastActivityMs(b) - lastActivityMs(a));
+}
+
+/** The latest `updated_at` of these rows ("" for none). Postgres timestamps in one timezone sort as text. */
+export function latestUpdate(conversations: Conversation[]): string {
+  return conversations.reduce((latest, c) => (c.updated_at > latest ? c.updated_at : latest), "");
+}
+
+/**
+ * Adds rows read again from the database to the list. A row we already have in this version or a
+ * newer one (from a live event) is left alone, so it can't undo an unread badge the agent just cleared.
+ */
+export function mergeChangedConversations(
+  prev: Conversation[],
+  rows: Conversation[],
+  activeId: string | undefined,
+): Conversation[] {
+  const known = new Map(prev.map((c) => [c.id, c]));
+  const changed = new Map(
+    rows.filter((row) => !((known.get(row.id)?.updated_at ?? "") >= row.updated_at)).map((row) => [row.id, row]),
+  );
+  if (changed.size === 0) return prev;
+  const merge = (c: Conversation, row: Conversation): Conversation => ({
+    ...c,
+    ...row,
+    contact: row.contact ?? c.contact,
+    // The open chat is being read right now.
+    unread_count: row.id === activeId ? 0 : row.unread_count,
+  });
+  const added = [...changed.values()].filter((row) => !known.has(row.id));
+  return [...added, ...prev.map((c) => (changed.has(c.id) ? merge(c, changed.get(c.id)!) : c))];
+}
+
 export interface ContactFilters {
   /** Tag ids; a conversation matches if its contact has ANY of them (OR). */
   tagIds: string[];

@@ -1,9 +1,9 @@
-import { AiError, type ChatMessage, type ProviderResult } from '../types'
+import { AiError, type ProviderResult } from '../types'
 import { MAX_OUTPUT_TOKENS } from '../defaults'
 import {
-  mergeConsecutive,
   normalizeUsage,
   providerHttpError,
+  startOnUserTurn,
   toNetworkError,
   type ProviderArgs,
 } from './shared'
@@ -17,24 +17,6 @@ const ANTHROPIC_VERSION = '2023-06-01'
 interface AnthropicResponse {
   content?: { type?: string; text?: string }[]
   usage?: { input_tokens?: number; output_tokens?: number }
-}
-
-/**
- * Anthropic's Messages API requires strictly alternating roles that
- * begin with `user`. Merge consecutive turns, then drop any leading
- * assistant turns (an agent greeting before the customer said anything)
- * so the transcript always starts on the customer. Guarantees a valid,
- * non-empty payload.
- */
-function normalizeForAnthropic(messages: ChatMessage[]): ChatMessage[] {
-  const merged = mergeConsecutive(messages)
-  while (merged.length > 0 && merged[0].role === 'assistant') {
-    merged.shift()
-  }
-  if (merged.length === 0) {
-    return [{ role: 'user', content: '(The customer has not sent a message yet.)' }]
-  }
-  return merged
 }
 
 /**
@@ -58,7 +40,7 @@ export async function generateAnthropic(args: ProviderArgs): Promise<ProviderRes
         model,
         system: systemPrompt,
         max_tokens: MAX_OUTPUT_TOKENS,
-        messages: normalizeForAnthropic(messages),
+        messages: startOnUserTurn(messages),
       }),
       signal: AbortSignal.timeout(timeoutMs),
     })

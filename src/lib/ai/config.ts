@@ -1,9 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/whatsapp/encryption'
-import type { AiConfig } from './types'
+import type { AiConfig, AiProvider, EmbeddingsProvider } from './types'
 
 interface AiConfigRow {
-  provider: 'openai' | 'anthropic' | 'openai_compatible'
+  provider: AiProvider
   model: string
   base_url: string | null
   api_key: string
@@ -12,11 +12,12 @@ interface AiConfigRow {
   auto_reply_enabled: boolean
   auto_reply_max_per_conversation: number
   handoff_agent_id: string | null
+  person_quiet_minutes: number
   embeddings_api_key: string | null
 }
 
 const CONFIG_COLUMNS =
-  'provider, model, base_url, api_key, system_prompt, is_active, auto_reply_enabled, auto_reply_max_per_conversation, handoff_agent_id, embeddings_api_key'
+  'provider, model, base_url, api_key, system_prompt, is_active, auto_reply_enabled, auto_reply_max_per_conversation, handoff_agent_id, person_quiet_minutes, embeddings_api_key'
 
 /**
  * Load and decrypt the account's AI config for *use* (draft or
@@ -70,17 +71,28 @@ export async function loadAiConfig(
     }
   }
 
+  const apiKey = decrypt(row.api_key)
+  // Gemini has its own embeddings, so its chat key covers both jobs. An
+  // OpenAI embeddings key that was entered separately still wins.
+  let embeddingsProvider: EmbeddingsProvider = 'openai'
+  if (row.provider === 'gemini' && !row.embeddings_api_key) {
+    embeddingsApiKey = apiKey
+    embeddingsProvider = 'gemini'
+  }
+
   return {
     provider: row.provider,
     model: row.model,
     baseUrl: row.base_url,
-    apiKey: decrypt(row.api_key),
+    apiKey,
     systemPrompt: row.system_prompt,
     isActive: row.is_active,
     autoReplyEnabled: row.auto_reply_enabled,
     autoReplyMaxPerConversation: row.auto_reply_max_per_conversation,
     handoffAgentId: row.handoff_agent_id,
+    personQuietMinutes: row.person_quiet_minutes,
     embeddingsApiKey,
+    embeddingsProvider,
   }
 }
 
@@ -90,7 +102,9 @@ export async function loadAiConfig(
  * semantic search works) whenever an embeddings key is present, even if
  * the assistant's master switch is currently off.
  *
- * Returns `{ key, corrupt }`: `key` is null when there's no key OR it
+ * Falls back to the chat key for Gemini accounts, like `loadAiConfig`.
+ *
+ * Returns `{ key, provider, corrupt }`: `key` is null when there's no key OR it
  * can't be decrypted; `corrupt` distinguishes those cases so callers can
  * warn ("a key is set but unusable") rather than silently indexing
  * lexical-only and reporting success.
@@ -98,19 +112,26 @@ export async function loadAiConfig(
 export async function loadEmbeddingsKey(
   db: SupabaseClient,
   accountId: string,
-): Promise<{ key: string | null; corrupt: boolean }> {
+): Promise<{
+  key: string | null
+  provider: EmbeddingsProvider
+  corrupt: boolean
+}> {
   const { data, error } = await db
     .from('ai_configs')
-    .select('embeddings_api_key')
+    .select('provider, api_key, embeddings_api_key')
     .eq('account_id', accountId)
     .maybeSingle()
-  if (error || !data?.embeddings_api_key) return { key: null, corrupt: false }
+  const useChatKey = data?.provider === 'gemini' && !data.embeddings_api_key
+  const provider: EmbeddingsProvider = useChatKey ? 'gemini' : 'openai'
+  const stored = useChatKey ? data.api_key : data?.embeddings_api_key
+  if (error || !stored) return { key: null, provider, corrupt: false }
   try {
-    return { key: decrypt(data.embeddings_api_key), corrupt: false }
+    return { key: decrypt(stored), provider, corrupt: false }
   } catch {
     console.error(
       `[ai config] embeddings key for account ${accountId} could not be decrypted — check ENCRYPTION_KEY.`,
     )
-    return { key: null, corrupt: true }
+    return { key: null, provider, corrupt: true }
   }
 }

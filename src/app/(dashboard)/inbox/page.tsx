@@ -7,12 +7,17 @@ import { createClient } from "@/lib/supabase/client";
 import { getBrowserSchema } from "@/lib/tenant/browser";
 import {
   CONVERSATION_SELECT,
+  latestUpdate,
+  mergeChangedConversations,
   normalizeConversation,
+  normalizeConversations,
 } from "@/lib/inbox/conversations";
 import type { Conversation, Message, Contact, ConversationStatus } from "@/types";
+import { useFrameActive } from "@/hooks/use-frame-active";
 import { useRealtime } from "@/hooks/use-realtime";
 import { ConversationList } from "@/components/inbox/conversation-list";
 import { parseInboxFilter } from "@/lib/inbox/inbox-filters";
+import type { AiStatePatch } from "@/components/inbox/ai-thread-banner";
 import { MessageThread } from "@/components/inbox/message-thread";
 import { ContactSidebar } from "@/components/inbox/contact-sidebar";
 import { toast } from "sonner";
@@ -39,6 +44,11 @@ import {
 // Remembers the agent's show/hide choice for the desktop contact panel
 // across reloads and sessions (device-scoped, like the theme prefs).
 const CONTACT_PANEL_STORAGE_KEY = "wacrm:inbox:contact-panel-open";
+
+// How often the inbox reads new messages itself, next to the live events (see the polling effect).
+const POLL_INTERVAL_MS = 5000;
+const POLL_PAGE_SIZE = 30;
+const POLL_CHATS_LIMIT = 200;
 
 // The width at which the contact panel fits beside the thread, matching the
 // `lg:` prefix on its wrapper below (Tailwind's `lg` is 64rem). Kept next to
@@ -514,6 +524,68 @@ function InboxPageInner() {
     };
   }, []);
 
+  // Live events are best-effort (Supabase sometimes accepts the subscription yet never
+  // delivers), so while the inbox is on screen also read the open chat's newest messages and
+  // the chats that changed since the last read, like the side panel does (embed/chat).
+  const frameActive = useFrameActive();
+  const activeId = activeConversation?.id;
+  // Latest `updated_at` read so far; null until the list has loaded.
+  const chatsReadUpToRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!frameActive) return;
+    let cancelled = false;
+    let busy = false;
+    const pollMessages = async () => {
+      if (!activeId) return;
+      const { data } = await createClient()
+        .from("messages")
+        .select("*")
+        .eq("conversation_id", activeId)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(POLL_PAGE_SIZE);
+      if (cancelled || !data) return;
+      const newest = (data as Message[]).slice().reverse();
+      setMessages((prev) => mergeFetchedPage(prev, newest, activeId));
+    };
+    const pollChats = async () => {
+      const since = chatsReadUpToRef.current;
+      if (since === null) return;
+      const { data } = await createClient()
+        .from("conversations")
+        .select(CONVERSATION_SELECT)
+        .gt("updated_at", since || "1970-01-01")
+        .order("updated_at")
+        .limit(POLL_CHATS_LIMIT);
+      if (cancelled || !data?.length) return;
+      const rows = normalizeConversations(data);
+      chatsReadUpToRef.current = latestUpdate(rows);
+      setConversations((prev) => mergeChangedConversations(prev, rows, activeId));
+      // Its unread count is kept, so the thread marks the new message read.
+      const open = rows.find((c) => c.id === activeId);
+      if (open) {
+        setActiveConversation((prev) =>
+          prev?.id === open.id && open.updated_at > prev.updated_at ? { ...prev, ...open } : prev,
+        );
+      }
+    };
+    const poll = async () => {
+      if (busy || document.visibilityState === "hidden") return;
+      busy = true;
+      try {
+        await Promise.all([pollMessages(), pollChats()]);
+      } finally {
+        busy = false;
+      }
+    };
+    void poll();
+    const timer = setInterval(poll, POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [frameActive, activeId]);
+
   /**
    * Manual refresh trigger for the thread-header refresh button.
    * Bumps the same resyncToken the reconnect / visibility paths use,
@@ -527,6 +599,7 @@ function InboxPageInner() {
   const handleConversationsLoaded = useCallback(
     (loaded: Conversation[]) => {
       setConversations(loaded);
+      chatsReadUpToRef.current = latestUpdate(loaded);
       // Resolve a pending deep-link here rather than in an effect — this
       // is an event handler, so the setState calls below are allowed by
       // react-hooks/set-state-in-effect. Runs once per ?c=<id> URL value
@@ -683,6 +756,19 @@ function InboxPageInner() {
     [activeConversation]
   );
 
+  const handleAiStateChange = useCallback(
+    (conversationId: string, patch: AiStatePatch) => {
+      setConversations((prev) =>
+        prev.map((c) => (c.id === conversationId ? { ...c, ...patch } : c))
+      );
+      // The reply may land after another chat was opened.
+      setActiveConversation((prev) =>
+        prev?.id === conversationId ? { ...prev, ...patch } : prev
+      );
+    },
+    []
+  );
+
   // On mobile (<lg) we show a SINGLE pane — either the list or the
   // thread — rather than cramming both side-by-side. Selecting a
   // conversation slides the thread in; the thread's back button pops
@@ -833,6 +919,7 @@ function InboxPageInner() {
             onUpdateMessage={handleUpdateMessage}
             onStatusChange={handleStatusChange}
             onAssignChange={handleAssignChange}
+            onAiStateChange={handleAiStateChange}
             onBack={handleCloseConversation}
             resyncToken={resyncToken}
             onRefresh={handleManualRefresh}

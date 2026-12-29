@@ -970,12 +970,14 @@ async function processMessage(
     }).catch((err) => console.error('[automations] dispatch failed:', err))
   }
 
-  // AI auto-reply. Runs only for plain-text inbound the deterministic
-  // flow runner did NOT consume (flows win over the LLM), and only when
-  // the account has enabled it. Awaited inside `after()` (same reason as
+  // AI auto-reply. Runs only for inbound the deterministic flow runner did
+  // NOT consume (flows win over the LLM), and only when the account has
+  // enabled it. Text gets an answer; a photo, voice note, video or file is
+  // handed to a person. Awaited inside `after()` (same reason as
   // the webhook dispatch below); `dispatchInboundToAiReply` owns its
   // eligibility gates + try/catch and never throws.
-  if (!contentConsumed && !interactiveReplyId && inboundText.trim()) {
+  const isMedia = ['image', 'audio', 'video', 'document'].includes(message.type)
+  if (!contentConsumed && !interactiveReplyId && (inboundText.trim() || isMedia)) {
     await dispatchInboundToAiReply({
       accountId,
       conversationId: conversation.id,
@@ -984,6 +986,7 @@ async function processMessage(
       // Lets the bot show "typing…" (and mark the message read) while
       // the reply is generated.
       inboundMessageId: message.id,
+      isMedia,
     })
   }
 

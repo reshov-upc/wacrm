@@ -35,7 +35,7 @@ async function POSTHandler() {
       )
     }
 
-    const { key: embeddingsApiKey, corrupt } = await loadEmbeddingsKey(
+    const { key: embeddingsApiKey, provider: embeddingsProvider, corrupt } = await loadEmbeddingsKey(
       supabase,
       accountId,
     )
@@ -60,7 +60,7 @@ async function POSTHandler() {
     const keywordOnly: string[] = []
     for (const doc of docs ?? []) {
       try {
-        const result = await ingestDocument(supabase, accountId, { embeddingsApiKey }, doc.id, doc.content)
+        const result = await ingestDocument(supabase, accountId, { embeddingsApiKey, embeddingsProvider }, doc.id, doc.content)
         reindexed += 1
         if (result.keywordOnly) {
           keywordOnly.push(doc.id)

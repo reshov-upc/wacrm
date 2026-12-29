@@ -1,4 +1,5 @@
 import Linkify from 'linkify-react';
+import { boldText } from './bold-text';
 
 interface LinkifyTextProps {
   text: string;
@@ -6,7 +7,7 @@ interface LinkifyTextProps {
   className?: string;
 }
 
-/** Render message text with safe, clickable HTTP(S) and www links. */
+/** Render message text with WhatsApp bold and safe, clickable HTTP(S) and www links. */
 export function LinkifyText({ text, isAgent, className }: LinkifyTextProps) {
   return (
     <Linkify
@@ -24,7 +25,7 @@ export function LinkifyText({ text, isAgent, className }: LinkifyTextProps) {
         },
       }}
     >
-      {text}
+      {boldText(text)}
     </Linkify>
   );
 }

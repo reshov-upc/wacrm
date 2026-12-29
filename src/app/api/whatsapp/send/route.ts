@@ -16,6 +16,8 @@ import {
   validateSendMessageParams,
   SendMessageError,
 } from '@/lib/whatsapp/send-message'
+import { scheduleLateReplyCheck } from '@/lib/ai/late-reply'
+import { claimUnownedChat } from '@/lib/embed/claim-owner'
 import { isUniqueViolation } from '@/lib/contacts/dedupe'
 import { getT } from '@/lib/i18n/translate'
 
@@ -186,6 +188,13 @@ async function POSTHandler(request: Request) {
         replyToMessageId: reply_to_message_id,
         senderId: userId,
       }, { defer: after })
+
+      const sentIn = conversationId
+      after(async () => {
+        const accountId = await account
+        await claimUnownedChat({ accountId, conversationId: sentIn, userId })
+        await scheduleLateReplyCheck(accountId, sentIn)
+      })
 
       return NextResponse.json({
         success: true,

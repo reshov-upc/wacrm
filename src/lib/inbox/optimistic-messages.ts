@@ -78,6 +78,10 @@ function unmatchedTemps(temps: Message[], fetched: Message[]): Message[] {
   });
 }
 
+function sameMessages(a: Message[], b: Message[]): boolean {
+  return a.length === b.length && a.every((m, i) => m === b[i] || JSON.stringify(m) === JSON.stringify(b[i]));
+}
+
 export function mergeFetchedPage(
   prev: Message[],
   fetched: Message[],
@@ -102,7 +106,10 @@ export function mergeFetchedPage(
     (m) => !fetchedIds.has(m.id) && createdAtMs(m) > newestFetched,
   );
 
-  return [...olderKept, ...fetched, ...newerKept, ...unmatchedTemps(temps, fetched)];
+  const merged = [...olderKept, ...fetched, ...newerKept, ...unmatchedTemps(temps, fetched)];
+  // Nothing new: keep the same array, as the thread scrolls to the bottom whenever it changes
+  // and the chats read this page again every few seconds.
+  return sameMessages(prev, merged) ? prev : merged;
 }
 
 export function prependOlderMessages(prev: Message[], older: Message[]): Message[] {
